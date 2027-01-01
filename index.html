@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FirstFault</title>
+<meta name="claude:search" content="Working prototype of an AIOps root-cause platform for a food delivery app. Order food as a customer, deploy or break services as a developer, and watch live logs, traces and a scored root-cause analysis. Handles several failures at once. Uses simulated data.">
+<script>try{if(localStorage.getItem('ff-theme')==='dark')document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: thin prototype bar, then three full pages: food app, developer console, analysis */
+:root{
+  --bg:#ffffff;--panel:#ffffff;--ink:#111111;--muted:#555555;--line:#d9d9d9;--accent:#0b6e7a;--on-accent:#ffffff;--band:#ececec;
+  --good:#1a7441;--warn:#925200;--bad:#bd2b2b;--good-bg:#e3f3e9;--warn-bg:#fbeed9;--bad-bg:#fbe6e5;
+  --food:#b8371a;--food-bg:#fdeee7;--on-food:#ffffff;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",Consolas,monospace;--shop:"Baloo 2","IBM Plex Sans",system-ui,sans-serif;
+}
+:root[data-theme="dark"]{
+  --bg:#000000;--panel:#101010;--ink:#f5f5f5;--muted:#adadad;--line:#333333;--accent:#58c3cf;--on-accent:#06262a;--band:#242424;
+  --good:#63d190;--warn:#f0b04f;--bad:#ff8880;--good-bg:#10291c;--warn-bg:#32240b;--bad-bg:#3a1a1b;
+  --food:#ff9a78;--food-bg:#2b1810;--on-food:#2b0d03;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
+h1,h2,h3,p,ul,ol{margin:0}ul,ol{list-style:none;padding:0}
+h1{font-size:26px;line-height:1.2;letter-spacing:-.01em;text-wrap:balance}h2{font-size:19px;line-height:1.3}h3{font-size:16px;line-height:1.35}
+.muted{color:var(--muted)}.small{font-size:14px}.in{max-width:1280px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+button,select{font:600 15px/1.2 var(--sans);color:var(--ink);background:var(--panel);border:1px solid var(--muted);border-radius:6px;padding:11px 15px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.6;cursor:not-allowed;border-color:var(--line);color:var(--muted)}
+button.primary,.btn{background:var(--accent);color:var(--on-accent);border:1px solid var(--accent)}button.primary:hover:not(:disabled){color:var(--on-accent);filter:brightness(1.1)}
+.btn{display:inline-block;font:600 15px/1.2 var(--sans);text-decoration:none;border-radius:6px;padding:11px 15px}
+button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+a{color:var(--accent)}
+/* prototype bar */
+.bar{border-bottom:1px solid var(--line);background:var(--panel)}
+.bar .in{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding-block:8px}
+.bar nav{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+.bar nav a{font-weight:600;font-size:15px;color:var(--ink);text-decoration:none;padding:9px 13px;border-radius:6px}
+.bar nav a:hover{background:var(--band)}.bar nav a[aria-current="page"]{background:var(--ink);color:var(--bg)}
+.badge{font-size:13px;font-weight:600;background:var(--bad-bg);color:var(--bad);border-radius:4px;padding:2px 7px;margin-left:7px}
+.bar button{padding:8px 11px;font-size:14px}.sim{font-size:13px;color:var(--muted)}
+/* ---- food app ---- */
+#p-application h1,#p-application h2,#p-application h3{font-family:var(--shop);letter-spacing:0}
+.shophead{background:var(--food-bg)}
+.shophead .in{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:center;justify-content:space-between;padding-block:22px}
+.brand{display:flex;gap:12px;align-items:center}.brand b{font:700 30px/1 var(--shop);color:var(--food)}
+.brand svg{width:40px;height:44px}
+.place{text-align:right}
+.banner{padding-block:12px;font-weight:600}.banner.bad{background:var(--bad-bg);color:var(--bad)}.banner.slow{background:var(--warn-bg);color:var(--warn)}.banner.ok{background:var(--good-bg);color:var(--good)}
+.shopgrid{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:32px;padding-block:26px 56px;align-items:start}
+.shopgrid h1{font-size:30px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-block:14px 18px}.chips button{border-radius:99px;padding:9px 17px;border-color:var(--line)}
+.chips button[aria-pressed="true"]{background:var(--food);border-color:var(--food);color:var(--on-food)}
+.menu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 18px}
+.dish{display:grid;gap:10px;align-content:start}.dish svg,.ph{display:block;width:100%;height:auto;aspect-ratio:4/3;border-radius:12px}
+.dish h3{font-size:19px;line-height:1.25}.dish .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:42px}
+.price{font-weight:600;font-size:17px}.price.none{color:var(--bad);font-size:14px;line-height:1.25}
+.add{border-color:var(--food);color:var(--food)}.add:hover:not(:disabled){border-color:var(--food);color:var(--on-food);background:var(--food)}
+.skel{background:var(--band);border-radius:8px;animation:pulse 1.1s ease-in-out infinite alternate}@keyframes pulse{to{opacity:.45}}
+.side{display:grid;gap:22px;min-width:0}
+.card{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:18px;display:grid;gap:14px;min-width:0}
+.line{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.qty{display:flex;align-items:center;gap:10px}.qty button{padding:0;width:34px;height:34px;border-color:var(--line)}
+.total{border-top:1px solid var(--line);padding-top:12px;font-weight:700;font-size:18px}
+.pay{background:var(--food);border-color:var(--food);color:var(--on-food);padding:15px;font-size:17px;border-radius:10px;width:100%}.pay:hover:not(:disabled){color:var(--on-food);border-color:var(--food);filter:brightness(1.08)}
+.pay:disabled{background:var(--band)}
+.track{display:grid;gap:0}.track li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:12px;padding-bottom:14px;position:relative}
+.track li:not(:last-child)::before{content:"";position:absolute;left:12px;top:26px;bottom:0;width:2px;background:var(--line)}
+.dot{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:14px;font-weight:700;line-height:1}
+.done .dot{background:var(--good);border-color:var(--good);color:var(--panel)}.fail .dot{background:var(--bad);border-color:var(--bad);color:var(--panel)}
+.now .dot{border-color:var(--food);border-right-color:transparent;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
+.todo{color:var(--muted)}
+.msg{border-radius:8px;padding:12px 14px;display:grid;gap:3px}.msg.ok{background:var(--good-bg)}.msg.ok b{color:var(--good)}.msg.fail{background:var(--bad-bg)}.msg.fail b{color:var(--bad)}.msg.slow{background:var(--warn-bg)}.msg.slow b{color:var(--warn)}
+.past li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.t-ok{color:var(--good);font-weight:600}.t-slow{color:var(--warn);font-weight:600}.t-fail{color:var(--bad);font-weight:600}
+/* ---- console and analysis ---- */
+.page{padding-block:24px 56px;display:grid;gap:30px}.page>*{min-width:0}
+.phead{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between;align-items:end}
+section{display:grid;gap:14px;min-width:0}
+.impact{display:flex;flex-wrap:wrap;gap:10px 40px;border:1px solid var(--line);border-radius:8px;padding:14px 18px;align-items:center}
+.impact div b{display:block;font-size:25px;line-height:1.2;font-variant-numeric:tabular-nums}.impact .say{flex:1 1 300px;font-weight:600}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.op{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:16px;display:flex;flex-direction:column;gap:9px;align-items:flex-start;min-width:0}
+.op.hint{border:2px solid var(--accent);padding:15px}.op .push{margin-top:auto}
+.tagh{font-size:14px;font-weight:600;color:var(--accent)}
+.state{font-size:14px;font-weight:600}.demo{font-size:14px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px;width:100%}
+.steps{width:100%;font:14px/1.45 var(--mono);display:grid;gap:3px;background:var(--band);border-radius:6px;padding:10px}
+.steps li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px;overflow-wrap:anywhere}.steps .todo{opacity:.65}
+.steps .s-run::before{content:"›";color:var(--accent);font-weight:700}.steps .s-ok::before{content:"✓";color:var(--good)}.steps .s-todo::before{content:"·"}
+.res{font-weight:600;font-size:15px}
+.fixarea{border-top:3px solid var(--ink);padding-top:22px;gap:18px}
+.sub{font-size:15px;font-weight:600;color:var(--muted)}
+.strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--line);border-radius:8px 8px 0 0;overflow:hidden}
+.strip li{display:grid}.strip button{display:grid;gap:3px;align-content:start;text-align:left;font-weight:400;border:0;border-left:1px solid var(--line);border-bottom:4px solid transparent;border-radius:0;padding:12px 13px 9px;min-height:78px}
+.strip button:disabled{opacity:1}.strip li:first-child button{border-left:0}.strip b{font-size:15px}.strip .d{background:var(--good-bg)}.strip [aria-current]{border-bottom-color:var(--ink)}.strip :focus-visible{outline-offset:-3px}
+.inv{gap:14px}.inv .strip{margin-bottom:-14px}.invbody{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:30px;border:1px solid var(--line);border-top:0;border-radius:0 0 8px 8px;padding:22px 20px;align-items:start}
+.mapcol{display:grid;gap:10px}.stage{display:grid;gap:14px;min-width:0;min-height:440px;align-content:start}.stage h3{font-size:20px}
+.stage small{display:block;font-size:14px;color:var(--muted);line-height:1.45}.stage small b{color:var(--ink)}
+.take{border-radius:6px;background:var(--band);padding:11px 14px;font-weight:500}
+.spots li{display:grid;grid-template-columns:70px minmax(0,1fr) minmax(0,190px);gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.spots time{font:13px var(--mono);color:var(--muted)}
+.spots.live li{grid-template-columns:minmax(0,1fr) minmax(0,190px)}
+.sus li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.mk{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;border:2px solid var(--muted)}.clear .mk{border-color:var(--good);color:var(--good)}.guilty .mk{background:var(--bad);border-color:var(--bad);color:var(--panel)}.clear .vd{color:var(--good)}.guilty .vd{color:var(--bad)}
+.fx{font-size:15px}.fx th,.fx td{text-align:left;vertical-align:top;padding:10px}.fx .on{background:var(--band)}.fx .win .pc{color:var(--good)}.pc{font-size:21px;line-height:1.1}
+.dots{display:flex;gap:3px;margin-top:6px}.dots i{width:8px;height:8px;border:1px solid var(--muted);border-radius:2px}.dots .y{background:var(--good);border-color:var(--good)}
+.meter{display:block;height:7px;border-radius:4px;background:var(--line);margin-top:6px;min-width:90px;overflow:hidden}.meter i{display:block;height:100%;background:var(--muted)}.win .meter i{background:var(--good)}
+.clues{margin-top:6px}.clues li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;padding:5px 0;border-top:1px solid var(--line)}.clues li>b{color:var(--bad)}.clues .y>b{color:var(--good)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.try{border:2px solid var(--line);border-radius:8px;padding:14px 16px;display:grid;gap:10px}.try.y{border-color:var(--good)}.try.n{border-color:var(--bad)}.try.y .line>:last-child{color:var(--good)}.try.n .line>:last-child{color:var(--bad)}
+.try dl{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 20px}.try dt{font-size:14px;color:var(--muted)}.try dd{margin:0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}.two.logs{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+.head{display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:space-between;align-items:center}
+svg{display:block;width:100%;height:auto}svg text{fill:var(--ink);font-family:var(--sans)}
+.node{cursor:pointer}.node rect{fill:var(--panel);stroke:var(--good);stroke-width:2}.node .n{font-size:15px;font-weight:600}.node .s{font-size:12.5px;fill:var(--good)}
+.node.bad rect{stroke:var(--bad);fill:var(--bad-bg)}.node.bad .s{fill:var(--bad)}
+.node.effect rect{stroke:var(--warn);fill:var(--warn-bg);stroke-dasharray:5 4}.node.effect .s{fill:var(--warn)}
+.node.root rect{stroke:var(--bad);stroke-width:5;fill:var(--bad-bg)}.node.root .s{fill:var(--bad);font-weight:700}
+.node.out rect{stroke:var(--muted);stroke-dasharray:3 4}.node.out .n{text-decoration:line-through;fill:var(--muted)}.node.out .s,.node.idle .s{fill:var(--muted)}.node.idle rect{stroke:var(--muted)}
+.node:focus-visible{outline:none}.node:focus-visible rect{stroke:var(--accent);stroke-width:5}
+.edge{stroke:var(--muted);stroke-width:1.5;fill:none}.edge.hot{stroke:var(--bad);stroke-width:3}
+.cause{border:2px solid var(--bad);border-radius:8px;padding:16px;display:grid;gap:12px}.cause.fixed{border-color:var(--good)}
+.cause h3{font-size:21px}.score{font-weight:700;font-size:21px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pts li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:5px 0}.pts b{font-variant-numeric:tabular-nums}.pts .zero{color:var(--muted)}
+.out li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:15px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button,.seg select{padding:8px 11px;font-size:14px}
+.log{height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;font-size:14px;line-height:1.45}
+.log .r{display:grid;grid-template-columns:70px 88px minmax(0,1fr);gap:8px;padding:6px 10px;border-bottom:1px solid var(--line)}
+.log time{font:13px/1.55 var(--mono);color:var(--muted)}.log .sv{font-weight:600}
+.log .ERROR{background:var(--bad-bg)}.log .WARN{background:var(--warn-bg)}.log .CHANGE .sv{color:var(--accent)}.log .CHANGE{box-shadow:inset 4px 0 var(--accent)}.log .FOUND{background:var(--ink);color:var(--bg)}.log .FOUND time{color:inherit}
+.you{background:var(--accent);color:var(--on-accent);border-radius:4px;padding:1px 6px;font-size:12.5px;font-weight:600;margin-right:5px}
+.link{border:0;background:none;padding:0;font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px}
+button.link,button.link[aria-pressed="true"]{background:none;color:inherit;border-radius:0;text-align:left}button.link[aria-pressed="true"]{font-weight:700}
+.rawl{font:12.5px/1.5 var(--mono);padding:5px 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.wf{display:grid;gap:9px}.wf li{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) 78px;gap:10px;align-items:center;font-size:14px;line-height:1.3}
+.wf li small{display:block;color:var(--muted);font-size:13px}.lane{height:16px;background:var(--band);border-radius:3px;position:relative;overflow:hidden}.lane i{position:absolute;top:0;bottom:0;min-width:3px;border-radius:3px;background:var(--good)}.lane i.slow{background:var(--warn)}.lane i.fail{background:var(--bad)}
+.right{text-align:right;font-variant-numeric:tabular-nums}
+.story li{display:grid;grid-template-columns:70px 12px minmax(0,1fr);gap:10px;padding:5px 0;align-items:baseline}.story time{font:13px var(--mono);color:var(--muted)}
+.story i{width:11px;height:11px;border-radius:50%;background:var(--muted)}.story .bad i{background:var(--bad)}.story .dev i{background:var(--accent);border-radius:2px}.story .ok i{background:var(--good)}
+.chartbox{position:relative}.tip{position:absolute;top:4px;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:4px 8px;border-radius:4px;white-space:nowrap}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}summary{cursor:pointer;font-weight:600;font-size:14px}
+/* Side panel */
+.anright{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}#b-bts[aria-expanded="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#bts{position:fixed;top:0;right:0;bottom:0;width:min(400px,100vw);overflow-y:auto;overscroll-behavior:contain;background:var(--panel);border-left:1px solid var(--muted);padding:16px max(16px,env(safe-area-inset-right,0px)) 32px 16px;z-index:20;display:grid;gap:14px;align-content:start}
+#bts-body{display:grid;gap:16px;font-size:15px}#bts-body>*,#bts-body section{min-width:0}#bts-body section{display:grid;gap:6px}#bts .seg button{padding:9px 11px;font-size:14px}
+.pipe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 20px}.pipe li{position:relative;border:1px solid var(--line);border-radius:6px;padding:8px 4px;text-align:center;font-size:13px;line-height:1.3}
+.pipe b,.pipe span{display:block}.pipe span{color:var(--muted);font-size:12px}.pipe li:not(:nth-child(3n))::after{content:"→";position:absolute;right:-17px;top:50%;transform:translateY(-50%);color:var(--muted)}
+.pipe .lit{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}.pipe .lit span{color:inherit}
+.rec{margin:6px 0 0;padding:10px 12px;border-radius:6px;background:var(--band);font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.flow,.duo{margin:0;display:grid}.flow div{display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--line)}.flow dt,.duo dt{font-weight:600}.flow dd,.duo dd{margin:0}
+.duo{grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--line);border-radius:6px}.duo div{padding:10px 12px}.duo div+div{border-left:1px solid var(--line)}.duo dt{margin-bottom:3px}.duo dd{font-size:14px}
+.mem{width:100%;border-collapse:collapse;font-size:14px}.mem th,.mem td{text-align:left;vertical-align:top;padding:7px 8px 7px 0;border-bottom:1px solid var(--line)}.mem small{display:block;font-size:13px}.mem .new{background:var(--good-bg)}.mem .new td:first-child{padding-left:8px}
+#p-analysis{container-type:inline-size}
+@media(min-width:1240px){.with-bts{padding-right:400px}}
+@container(max-width:1000px){.with-bts .two,.with-bts .two.logs{grid-template-columns:minmax(0,1fr)}.with-bts .invbody{gap:22px;padding:18px 16px}}
+@media(max-width:1040px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:minmax(0,1fr)}.two,.two.logs,.invbody{grid-template-columns:minmax(0,1fr)}.mapcol{max-width:520px}.strip{grid-template-columns:repeat(3,minmax(0,1fr))}.strip li:nth-child(4) button{border-left:0}}
+@media(max-width:960px){.shopgrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:620px){.menu{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px}.dish .foot{flex-wrap:wrap}.g4{grid-template-columns:minmax(0,1fr)}.place{text-align:left}.wide{display:none}.bar nav{flex:1 0 100%}.bar nav a{padding:9px 10px;font-size:15px}.badge{margin-left:5px;padding:2px 5px}.log .r{grid-template-columns:66px minmax(0,1fr)}.log .r>:last-child{grid-column:1/-1}.wf li{grid-template-columns:minmax(0,104px) minmax(0,1fr) 72px}.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.strip li:nth-child(odd) button{border-left:0}.strip li:nth-child(4) button{border-left:1px solid var(--line)}.invbody{padding:16px 12px}.spots li{grid-template-columns:62px minmax(0,1fr)}.spots svg{grid-column:2}.fx th,.fx td{padding:8px 4px}.fx{font-size:14px}.fx th{font-size:13px}.meter{min-width:0}.dots{flex-wrap:wrap;max-width:56px}.spots.live li{grid-template-columns:minmax(0,1fr) 110px}.spots.live svg{grid-column:auto}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:3s!important}}
+</style>
+</head>
+<body>
+<div class="bar"><div class="in">
+  <nav aria-label="Pages"><a href="#application">Customer app</a><a href="#developer">Developer<span class="wide"> console</span></a><a href="#analysis"><span class="wide">FirstFault </span>Analysis<span class="badge" id="badge" hidden></span></a></nav>
+  <span class="sim">Prototype with simulated data</span><button type="button" id="theme">Black theme</button>
+</div></div>
+
+<main id="p-application">
+  <div class="shophead"><div class="in">
+    <div class="brand"><svg viewBox="0 0 40 44" aria-hidden="true"><path d="M11 12V7a9 5 0 0 1 18 0v5" fill="none" stroke="#b8371a" stroke-width="3"/><rect x="5" y="11" width="30" height="9" rx="3" fill="#f0a03c"/><rect x="3" y="21" width="34" height="9" rx="3" fill="#dd5a30"/><rect x="5" y="31" width="30" height="10" rx="4" fill="#b8371a"/></svg><div><b>TiffinTown</b><p class="small muted">Hot food from nearby kitchens</p></div></div>
+    <div class="place"><b>Byculla, Mumbai</b><p class="small muted" id="eta"></p></div>
+  </div></div>
+  <div id="banner" role="status"></div>
+  <div class="in shopgrid">
+    <div><h1>What would you like to eat?</h1><div class="chips" id="chips"></div><div class="menu" id="menu"></div></div>
+    <div class="side" id="side"><div class="card"><h2>Your cart</h2><div id="cart"></div></div><div id="live" aria-live="polite"></div><div id="past"></div></div>
+  </div>
+</main>
+
+<main id="p-developer" class="in page" hidden>
+  <div class="phead"><div><h1>Developer console</h1><p class="muted">Release new versions, cause failures, then repair the app. Several problems can run at the same time.</p></div><button data-act="reset">Reset demo</button></div>
+  <div class="impact"><div><b id="im-ok"></b><span class="small muted">of orders succeeding now</span></div><div><b id="im-t"></b><span class="small muted">average order time</span></div><p class="say" id="im-say" role="status"></p></div>
+  <section><div><h2>Release a new version</h2><p class="muted">Each release is built, tested and rolled out copy by copy.</p></div><div class="g3" id="rel"></div></section>
+  <section><div><h2>Cause a failure</h2><p class="muted">Start one, or start several together.</p></div><div class="g4" id="brk"></div><div id="mys"></div></section>
+  <section class="fixarea" id="fixes"><div><h2>Fix the application</h2><div id="fixhint"></div></div>
+    <p class="sub">Undo a release</p><div class="g3" id="fix1"></div><p class="sub">Repair a service</p><div class="g3" id="fix2"></div></section>
+</main>
+
+<main id="p-analysis" class="in page" hidden>
+  <div class="phead"><div><h1 id="an-title" role="status"></h1><p class="muted" id="an-text"></p></div><div class="anright"><span class="muted">Live <span id="clock" style="font-family:var(--mono)"></span></span><button data-act="bts" id="b-bts" aria-expanded="false" aria-controls="bts">Behind the scenes</button></div></div>
+  <section class="inv" aria-label="Investigation">
+    <div class="head"><div><h2>How FirstFault works it out</h2><p class="small muted" id="inv-note"></p></div><div class="seg" id="inv-ctl"></div></div>
+    <ol class="strip" id="strip"></ol>
+    <div class="invbody"><div class="mapcol"><div id="map"></div><p class="small muted" id="map-note"></p></div><div class="stage" id="stage"></div></div>
+  </section>
+  <div id="myst2"></div>
+  <div><h2>The evidence</h2><p class="muted">Everything above comes from these logs, order paths and readings.</p></div>
+  <div class="two logs">
+    <section><div class="head"><h2>Live logs</h2><div class="seg"><button data-act="raw" id="b-raw">Raw format</button><button data-act="pause" id="b-pause">Pause</button></div></div>
+      <div class="seg" id="lf"></div><div class="log" id="log" tabindex="0" aria-label="Live logs"></div>
+      <p class="small muted">Every order you place is here, with a sample of other customers. Click an order number to follow it.</p></section>
+    <section><h2 id="tr-title"></h2><div class="seg" id="tr-pick"></div><div id="trace" style="display:grid;gap:14px"></div></section>
+  </div>
+  <div class="two">
+    <section><h2>What happened, in order</h2><ol class="story" id="story"></ol></section>
+    <section><div class="head"><h2 id="c-title"></h2><div class="seg"><select id="c-svc" aria-label="Service"></select><button data-act="met" data-id="lat">Total time</button><button data-act="met" data-id="own">Own work</button><button data-act="met" data-id="err">Errors</button><button data-act="met" data-id="rps">Traffic</button></div></div>
+      <div class="chartbox" id="chart"></div>
+      <p class="small muted"><b>AI step:</b> the shaded band is the normal range learned from healthy data. This prototype uses a statistical range. The final build plans to use an Isolation Forest model.</p>
+      <details><summary>Show current readings for all services</summary><div class="tw" id="table"></div></details></section>
+  </div>
+</main>
+<aside id="bts" aria-labelledby="bts-h" hidden>
+  <div class="head"><h2 id="bts-h">Behind the scenes</h2><button data-act="bts">Close</button></div>
+  <ol class="pipe" id="bts-pipe" aria-label="How data moves through the final build"></ol>
+  <p class="small muted">The final build. Coloured parts are in use now.</p>
+  <div class="seg" id="bts-tabs"></div>
+  <div id="bts-body"></div>
+</aside>
+<script>
+/*ENGINE-START*/
+// ---------- The simulated food app ----------
+// own = time a service spends on its own work (ms). Waiting for another service is counted separately.
+const SVC={orders:{name:'Orders',own:100,rps:40,needs:['payments','restaurant','delivery']},
+  payments:{name:'Payments',own:700,rps:40,needs:['db']},
+  restaurant:{name:'Restaurant',own:350,rps:40,needs:['db']},
+  delivery:{name:'Delivery',own:500,rps:40,needs:[]},
+  db:{name:'Database',own:30,rps:80,needs:[]}};
+const IDS=Object.keys(SVC),METRICS=['lat','err','rps','own','oerr'],LEARN=60,LIMIT=6000;
+const STABLE={restaurant:'2.4.0',payments:'3.1.0',orders:'5.0.0'},NEXT={restaurant:'2.4.1',payments:'3.2.0',orders:'5.1.0'};
+const clamp=x=>Math.max(0,Math.min(1,x));
+function newSim(seed){const s={t:-1,seed:seed||7,index:true,down:{payments:false,delivery:false},ver:{...STABLE},rush:false,copies:2,
+    lev:{db:0,rest:0,pay:0,load:0,traffic:0},series:{},track:{},releases:[]};
+  for(const i of IDS){s.series[i]={};s.track[i]={};for(const m of METRICS){s.series[i][m]=[];s.track[i][m]={out:0,inn:0,on:null}}}
+  while(s.t<LEARN)step(s);s.normal=learn(s);return s}
+function rnd(s){s.seed=(s.seed*16807)%2147483647;return s.seed/2147483647*2-1}
+// What each service does by itself right now
+function ownNow(s,i){const L=s.lev,S=SVC[i];
+  if(i==='db')return{lat:S.own+2400*L.db*L.db,err:0};
+  if(i==='restaurant')return{lat:S.own,err:45*L.rest};
+  if(i==='payments')return{lat:S.own+1300*L.pay,err:s.down.payments?100:35*L.pay,down:s.down.payments};
+  if(i==='delivery')return{lat:S.own,err:s.down.delivery?100:0,down:s.down.delivery};
+  return{lat:S.own+1900*L.load,err:12*L.load}}
+function step(s){s.t++;const L=s.lev,to=(k,on,up,dn)=>L[k]=clamp(L[k]+(on?up:-dn));
+  to('db',!s.index,.1,.34);to('rest',s.ver.restaurant!==STABLE.restaurant,1,.5);to('pay',s.ver.payments!==STABLE.payments,1,.5);
+  to('traffic',s.rush,.25,.25);to('load',s.rush&&s.copies<4,.2,.34);
+  const A=s.series,ago=(i,m,n)=>{const a=A[i][m];return a.length?a[Math.max(0,a.length-n)]:0},j=()=>1+.08*rnd(s),o={};
+  for(const i of IDS){const w=ownNow(s,i);o[i]={own:w.lat*j(),oerr:Math.min(100,w.err>0?w.err*(w.err>99?1:j()):.3+.2*rnd(s))}}
+  const dbWas=ago('db','own',1)||30,rl=o.restaurant.own+dbWas,pl=o.payments.own+dbWas;
+  // Orders feels a problem about 2 seconds late, because it retries before giving up
+  const kid=i=>ago(i,'err',2)/100,total=o.orders.own+(ago('restaurant','lat',1)||rl)+(ago('payments','lat',1)||pl)+o.delivery.own;
+  const late=clamp((total-5650)/800),ok=(1-kid('restaurant'))*(1-kid('payments'))*(1-kid('delivery'))*(1-o.orders.oerr/100)*(1-late);
+  const inn=SVC.orders.rps*(1+2*L.traffic),toPay=inn*(1-o.restaurant.oerr/100),toDel=toPay*(1-o.payments.oerr/100);
+  const put=(i,lat,err,rps)=>{A[i].lat.push(lat);A[i].err.push(err);A[i].rps.push(rps*j());A[i].own.push(o[i].own);A[i].oerr.push(o[i].oerr)};
+  put('orders',total,Math.min(100,100*(1-ok)),inn);put('payments',pl,o.payments.oerr,toPay);put('restaurant',rl,o.restaurant.oerr,inn);put('delivery',o.delivery.own,o.delivery.oerr,toDel);put('db',o.db.own,o.db.oerr,inn+toPay);
+  if(s.normal)watch(s)}
+
+// ---------- FirstFault ----------
+// 1. Learn: normal range from healthy readings (stands in for Isolation Forest)
+function learn(s){const out={};for(const i of IDS){out[i]={};for(const m of METRICS){const a=s.series[i][m].slice(5,LEARN),mean=a.reduce((x,y)=>x+y)/a.length,
+  sd=Math.sqrt(a.reduce((x,y)=>x+(y-mean)**2,0)/a.length),e=m==='err'||m==='oerr';out[i][m]={mean,lo:Math.max(0,mean-5*sd),hi:e?Math.max(3,mean+5*sd):mean+5*sd}}}return out}
+// 2. Detect: two unusual readings in a row open a flag, three normal readings close it
+function watch(s){for(const i of IDS)for(const m of METRICS){const v=s.series[i][m][s.t],b=s.normal[i][m],k=s.track[i][m],bad=v>b.hi||(m==='rps'&&v<b.lo);
+  if(bad){k.out++;k.inn=0;if(k.out===2&&k.on==null)k.on=s.t-1}else{k.inn++;k.out=0;if(k.inn>=3)k.on=null}}}
+const onset=(s,i,ms=['lat','err','own','oerr'])=>{const a=ms.map(m=>s.track[i][m].on).filter(x=>x!=null);return a.length?Math.min(...a):null};
+function health(s,i){if(onset(s,i)!=null)return'bad';if(s.track[i].rps.on==null)return'ok';return s.series[i].rps[s.t]>s.normal[i].rps.mean?'more':'less'}
+function needsDeep(i,seen=new Set()){for(const d of SVC[i].needs)if(!seen.has(d)){seen.add(d);needsDeep(d,seen)}return seen}
+// 3 and 4. Group and explain. Uses only readings, service links and release history.
+function diagnose(s,seen={}){const bad=IDS.filter(i=>onset(s,i)!=null),roots=bad.filter(i=>onset(s,i,['own','oerr'])!=null),hurt=bad.filter(i=>!roots.includes(i));
+  return{bad,hurt,causes:roots.map(i=>{const on=onset(s,i,['own','oerr']),users=bad.filter(x=>needsDeep(x).has(i)),expl=hurt.filter(x=>needsDeep(x).has(i));
+      const rel=s.releases.filter(r=>r.svc===i&&r.ver===s.ver[i]&&on-r.t<=30&&on-r.t>=-1).pop(),first=users.every(x=>onset(s,x)>=on);
+      const pts=[40,first?30:0,hurt.length?Math.round(20*expl.length/hurt.length):20,rel?10:0],T=s.series[i];
+      const down=T.oerr[s.t]>=95,kind=down?'stopped':'failing',rank=rankFixes(s,i,kind,on,seen);
+      return{i,on,expl,rel,first,pts,score:pts.reduce((a,b)=>a+b),down,kind,rank,fix:rank[0].id,named:s.t-on>=5}}).sort((a,b)=>b.score-a.score||a.on-b.on)}}
+// 5. Choose a fix. History: for each kind of incident, how often each fix worked: [worked, tried]
+const SAMPLE={'db|failing':{index:[9,10],'restart-db':[2,10],scale:[1,10]},
+  'restaurant|failing':{'rollback-restaurant':[11,12],'restart-restaurant':[3,12],index:[1,9]},
+  'payments|failing':{'rollback-payments':[9,10],'restart-payments':[3,10],scale:[1,8]},
+  'payments|stopped':{'restart-payments':[9,10],'rollback-payments':[3,10],scale:[1,8]},
+  'delivery|stopped':{'restart-delivery':[8,9],scale:[1,6]},
+  'orders|failing':{scale:[7,8],'rollback-orders':[2,8],index:[1,7]}};
+let HIST=JSON.parse(JSON.stringify(SAMPLE));
+// Four yes/no clues for each fix. Every clue comes from readings, logs or the release list.
+function cluesFor(s,id,on,seen){const p=id.split('-'),x=id==='index'?'db':id==='scale'?'orders':p[1],n=SVC[x].name,T=s.series[x],
+    own=onset(s,x,['own','oerr'])!=null,stop=T.oerr[s.t]>=95,more=s.track[x].rps.on!=null&&T.rps[s.t]>s.normal[x].rps.mean,
+    rel=s.releases.some(r=>r.svc===x&&r.ver===s.ver[x]&&on-r.t<=30&&on-r.t>=-1),fresh=!!STABLE[x]&&s.ver[x]!==STABLE[x];
+  if(id==='index')return[[n+' itself is slow',own,'Readings'],[n+' still answers requests',!stop,'Readings'],['It is not getting more requests than normal',!more,'Readings'],['Its logs show it reading every row',!!seen.scan,'Logs']];
+  if(id==='scale')return[[n+' itself is broken',own,'Readings'],[n+' gets more requests than normal',more,'Readings'],[n+' still answers requests',!stop,'Readings'],['Only 2 copies are running',s.copies<4,'Setup']];
+  if(p[0]==='rollback')return[[n+' itself is broken',own,'Readings'],['A new version of '+n+' is running',fresh,'Releases'],['The problem began just after its release',rel,'Releases'],[n+' still answers requests',!stop,'Readings']];
+  return[[n+' itself is broken',own,'Readings'],[n+' has stopped answering',stop,'Readings'],['No release of '+n+' came just before',!rel,'Releases'],['It is not getting more requests than normal',!more,'Readings']]}
+// Chance = share of clues that match x share of similar past incidents where the fix worked
+const chance=(hit,of,h)=>hit/of*h[0]/h[1];
+function rankFixes(s,i,kind,on,seen){const H=HIST[i+'|'+kind]||HIST[i+'|failing']||HIST[i+'|stopped'];
+  return Object.keys(H).map(id=>{const clues=cluesFor(s,id,on,seen),hit=clues.filter(c=>c[1]).length;return{id,clues,hit,past:H[id].slice(),p:chance(hit,clues.length,H[id])}}).sort((a,b)=>b.p-a.p)}
+/*ENGINE-END*/
+const $=id=>document.getElementById(id),clone=x=>JSON.parse(JSON.stringify(x)),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const sec=ms=>(ms/1000).toFixed(1)+' s',num=x=>Math.round(x).toLocaleString('en-IN'),list=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1],N=i=>SVC[i].name;
+const hms=ms=>new Date(ms).toLocaleTimeString('en-GB');
+// Replace HTML only when it changed, and keep keyboard focus on the same control
+function put(id,h){const e=$(id);if(e._h===h)return;e._h=h;const a=document.activeElement,k=a&&e.contains(a)&&a.dataset.act?`[data-act="${a.dataset.act}"][data-id="${a.dataset.id||''}"]`:'';e.innerHTML=h;if(k){const n=e.querySelector(k);if(n&&!n.disabled)n.focus({preventScroll:true})}}
+
+// ---------- State ----------
+let sim,base,gen=0,logs=[],orders=[],orderNo=4800,cart={},cat='All',menuBusy=0,ops={},busy={},inc,mystery,sel,met,picked,trace,hover=null,lf='all',raw=false,paused=null,trouble=null,goodAt=0,running=[],inv={step:0,at:0,auto:true,max:0};
+const at=t=>base+t*1000;
+const DISHES=[['Veg biryani',190,'Meals'],['Paneer tikka roll',160,'Snacks'],['Masala dosa',120,'Meals'],['Chicken thali',240,'Meals'],['Pav bhaji',130,'Snacks'],['Gulab jamun',80,'Sweets']];
+const noPrice=n=>sim.lev.rest>.5&&n%2===1;
+function log(lvl,svc,text,o,rawText,when){logs.push({at:when||Date.now(),lvl,svc,text,raw:rawText,oid:o&&o.id,you:o&&o.you});if(logs.length>500)logs.splice(0,100)}
+
+// A change made by a developer: goes to the logs and to the incident story
+function change(svc,text,rawText){log('CHANGE',svc,text,null,rawText);const l=logs[logs.length-1];l.story=true;if(inc&&!inc.end)inc.story.push({at:l.at,c:'dev',t:text})}
+
+// ---------- One real order travelling through the services ----------
+const STEPS=[['orders','Check the cart',0],['db','Read menu and price',0],['restaurant','Confirm the dishes',0],['db','Read payment record',1],['payments','Take the payment',1],['delivery','Find a rider',2]];
+const WHY={price:['restaurant',o=>`The restaurant could not confirm the price of ${o.badDish}. You have not been charged.`],pay:['payments',()=>'Your payment did not go through. You have not been charged.'],
+  paydown:['payments',()=>'We could not reach the payment service. You have not been charged.'],rider:['delivery',o=>`We could not find a rider. Your ₹${o.total} will be refunded.`],
+  time:['orders',()=>'This took too long, so we cancelled it. Any money taken will be refunded.'],busy:['orders',()=>'We are getting too many orders right now. You have not been charged.']};
+function newOrder(items,you){const total=items.reduce((a,x)=>a+DISHES[x.n][1]*x.q,0),o={id:'ORD-'+(++orderNo),you,items,total,at:Date.now(),stage:0,st:'run',spans:[],dur:0};orders.push(o);if(orders.length>60)orders.splice(0,20);return o}
+const dishText=o=>o.items.map(x=>`${x.q} × ${DISHES[x.n][0]}`).join(', ');
+async function runOrder(o){const g=gen,F=(why,extra)=>{throw{why,...extra}};
+  const spend=async(k,ms,st)=>{const room=LIMIT-o.dur,d=Math.round(Math.min(ms,room)),sp={k,s:o.dur,d,st:'run'};o.spans.push(sp);await wait(d);if(g!==gen)F('gone');o.dur+=d;sp.st=ms>=room?'cut':st;if(ms>=room)F('time',{k})};
+  if(o.you)log('INFO','orders',`${o.id} received: ${dishText(o)}, ₹${o.total}`,o,'POST /orders 202');
+  try{for(let k=0;k<STEPS.length;k++){const[svc,,stage]=STEPS[k];o.stage=stage;const w=ownNow(sim,svc),ms=w.lat*(.95+.1*Math.random()),slow=ms>SVC[svc].own*1.6;
+      if(w.down){for(let n=1;n<=3;n++){await spend(k,60,'fail');log(n<3?'WARN':'ERROR','orders',`${N(svc)} did not answer for ${o.id}, try ${n} of 3`,o,`ECONNREFUSED ${svc}:8080 attempt=${n}`);if(n<3)await spend(k,1000,'fail')}F(svc==='payments'?'paydown':'rider')}
+      const bad=svc==='restaurant'?o.items.find(x=>noPrice(x.n)):svc!=='db'&&w.err>0&&Math.random()*100<w.err;
+      await spend(k,ms,bad?'fail':slow?'slow':'ok');
+      if(svc==='db'&&slow)log('WARN','db',`Slow lookup for ${o.id}: ${num(ms)} ms, normally about 30 ms`,o,`slow query duration=${Math.round(ms)}ms plan="Seq Scan on menu_orders" rows=1240000`);
+      if(bad){if(svc==='restaurant'){o.badDish=DISHES[bad.n][0];log('ERROR','restaurant',`No price found for ${o.badDish} in ${o.id}`,o,`TypeError: price is undefined (menu_item=${bad.n+1}) version=${sim.ver.restaurant}`);F('price')}
+        if(svc==='payments'){log('ERROR','payments',`Bank did not reply in time for ${o.id}`,o,`GatewayTimeout: bank gateway version=${sim.ver.payments}`);F('pay')}
+        log('ERROR',svc,`Too busy to accept ${o.id}`,o,'503 queue full, copies='+sim.copies);F('busy')}
+      if(o.you&&svc!=='db')log(slow?'WARN':'INFO',svc,`${({orders:'Cart checked',restaurant:'Dishes confirmed',payments:'Payment of ₹'+o.total+' taken',delivery:'Rider assigned'})[svc]} for ${o.id} in ${num(ms)} ms`,o,`200 OK duration=${Math.round(ms)}ms`)}
+    o.stage=3;o.st=o.dur>3000?'slow':'ok';log(o.st==='ok'?'INFO':'WARN','orders',`${o.id} completed in ${sec(o.dur)}${o.st==='ok'?'':', slower than normal'}`,o,`order completed duration=${o.dur}ms`)}
+  catch(e){if(!e.why)throw e;if(e.why==='gone')return;o.st='fail';o.why=e.why;o.text=WHY[e.why][1](o);
+    log('ERROR','orders',e.why==='time'?`${o.id} cancelled after ${sec(LIMIT)} while waiting for ${N(STEPS[e.k][0])}`:`${o.id} failed because of ${N(WHY[e.why][0])}`,o,`order failed reason=${e.why} duration=${o.dur}ms`)}
+  if(o.you&&trace!==o.id)trace=o.id;if(inc&&!inc.end&&o.st!=='ok'&&o.at+o.dur>inc.start&&(!inc.tr||o.you&&!inc.tr.you))inc.tr=o;renderAll()}
+const sample=()=>runOrder(newOrder([{n:Math.floor(Math.random()*6),q:1}],false));
+
+// ---------- Developer operations ----------
+const REL={restaurant:{name:'New menu pricing',note:'Has a hidden bug. Some dishes lose their price.'},payments:{name:'New bank gateway settings',note:'Payments become slow and some fail.'},orders:{name:'Order history page',note:'Safe release. FirstFault should not blame it.'}};
+const BRK={index:{svc:'db',name:'Drop a database index',what:'Without the index, the database reads every row to find one.',btn:'Drop index',on:()=>!sim.index,now:'Index is missing',say:'Developer dropped the menu index',steps:['DROP INDEX menu_lookup'],run:()=>sim.index=false},
+  stopPay:{svc:'payments',name:'Crash Payments',what:'The payment service stops and nobody can pay.',btn:'Stop Payments',on:()=>sim.down.payments,now:'Payments is stopped',say:'Payments process stopped',steps:['kill payments'],run:()=>sim.down.payments=true},
+  stopDel:{svc:'delivery',name:'Crash Delivery',what:'The delivery service stops and no rider can be found.',btn:'Stop Delivery',on:()=>sim.down.delivery,now:'Delivery is stopped',say:'Delivery process stopped',steps:['kill delivery'],run:()=>sim.down.delivery=true},
+  rush:{svc:'orders',name:'Dinner rush',what:'Three times more customers order at once.',btn:'Start dinner rush',on:()=>sim.rush,now:'Rush is running',say:'Dinner rush started: three times more customers',steps:['traffic 40 → 120 orders per second'],run:()=>sim.rush=true}};
+const FIX={'rollback-restaurant':{svc:'restaurant',name:'Roll back Restaurant',impact:'New menu pricing is removed until it is corrected.'},'rollback-payments':{svc:'payments',name:'Roll back Payments',impact:'New bank settings are removed until they are corrected.'},'rollback-orders':{svc:'orders',name:'Roll back Orders',impact:'The order history page is removed.'},
+  index:{svc:'db',name:'Create the index',impact:'The database works a little harder while it builds.'},'restart-db':{svc:'db',name:'Restart the database',impact:'Every service loses the database for a moment.'},'restart-restaurant':{svc:'restaurant',name:'Restart Restaurant',impact:'Dishes being confirmed need to be retried.'},'restart-payments':{svc:'payments',name:'Restart Payments',impact:'Payments in progress need to be retried.'},'restart-delivery':{svc:'delivery',name:'Restart Delivery',impact:'Rider searches in progress start again.'},scale:{svc:'orders',name:'Add 2 more copies of Orders',impact:'Costs more while the extra copies run.'}};
+const pct=p=>Math.round(p*100)+'%';
+// Logs are evidence too: has the database been writing "reads every row" lines in the last 20 seconds?
+const diag=()=>diagnose(sim,{scan:logs.some(l=>l.svc==='db'&&l.raw&&l.raw.includes('Seq Scan')&&l.at>Date.now()-20000)});
+const hidden=()=>mystery&&!mystery.open,ownBad=i=>onset(sim,i,['own','oerr'])!=null;
+async function runSteps(id,svc,steps){const g=gen,op=ops[id]={steps:steps.map(s=>({t:s[0],st:'todo'}))};busy[svc]=id;
+  for(let n=0;n<steps.length;n++){op.steps[n].st='run';renderAll();await wait(steps[n][1]);if(g!==gen)return null;op.steps[n].st='ok'}return op}
+const free=(svc,op,res,cls)=>{op.res=res;op.cls=cls;delete busy[svc];renderAll()};
+async function deploy(svc){if(busy[svc]||sim.ver[svc]!==STABLE[svc])return;const v=NEXT[svc],id='rel-'+svc;FIX['rollback-'+svc]&&delete ops['rollback-'+svc];log('CHANGE',svc,`Release of ${N(svc)} ${v} started`,null,`pipeline start version=${v}`);
+  const op=await runSteps(id,svc,[[`Build version ${v}`,900],['Run tests: 42 passed',900],['Replace copy 1 of 2',700],['Replace copy 2 of 2',700]]);if(!op)return;
+  sim.ver[svc]=v;if(svc in sim.down)sim.down[svc]=false;sim.releases.push({svc,ver:v,t:sim.t});change(svc,`${N(svc)} ${v} is live: ${REL[svc].name}`,`deploy finished version=${v}`);free(svc,op,`Version ${v} is live`,'t-ok')}
+async function breakIt(k){const b=BRK[k];if(busy[b.svc])return;
+  if(k==='rush'&&sim.rush){sim.rush=false;sim.copies=2;running.forEach(j=>{if(j.aim==='orders')j.mix=true});delete ops.rush;delete ops.scale;change('orders','Dinner rush ended. Orders is back to 2 copies','traffic normal');return renderAll()}
+  if(b.on())return;if(k==='index')delete ops.index;if(k==='stopPay')delete ops['restart-payments'];if(k==='stopDel')delete ops['restart-delivery'];
+  const op=await runSteps('brk-'+k,b.svc,b.steps.map(s=>[s,600]));if(!op)return;b.run();change(b.svc,b.say,b.steps[0]);delete ops['brk-'+k];delete busy[b.svc];renderAll()}
+async function startMystery(){if(hidden()||Object.keys(busy).length||inc&&!inc.end||Object.values(BRK).some(b=>b.on())||['restaurant','payments'].some(s=>sim.ver[s]!==STABLE[s]))return;
+  const rel=s=>()=>{sim.ver[s]=NEXT[s];sim.releases.push({svc:s,ver:NEXT[s],t:sim.t});change(s,`${N(s)} ${NEXT[s]} is live: ${REL[s].name}`,`deploy finished version=${NEXT[s]}`)};
+  const all=[['db','A database index was dropped',BRK.index.run],['payments','Payments was stopped',BRK.stopPay.run],['delivery','Delivery was stopped',BRK.stopDel.run],['orders','A dinner rush started',BRK.rush.run],['restaurant','A faulty Restaurant release',rel('restaurant')],['payments','A faulty Payments release',rel('payments')]];
+  const a=all[Math.floor(Math.random()*6)],rest=all.filter(x=>x[0]!==a[0]),b=rest[Math.floor(Math.random()*rest.length)],g=gen;ops={};mystery={set:[a,b].map(x=>({svc:x[0],text:x[1]})),open:false};a[2]();renderAll();await wait(Math.random()*4000);if(g!==gen)return;b[2]();renderAll()}
+async function fix(id){const f=FIX[id],svc=f.svc;if(busy[svc])return;const was=ownBad(svc),[kind]=id.split('-'),v=STABLE[svc],done=t=>{ops[id]={steps:[],res:t,cls:'muted'};renderAll()};
+  if(kind==='rollback'&&sim.ver[svc]===v)return done(`Version ${v} is already running. Nothing to roll back.`);
+  if(id==='index'&&sim.index)return done('The index already exists. Nothing to create.');
+  if(id==='scale'&&sim.copies>=4)return done('Already running 4 copies.');
+  // Which root cause is this fix aimed at? Remember the prediction, so it can be checked afterwards
+  const T=active().map(c=>({c,r:c.rank.find(x=>x.id===id)})).filter(x=>x.r).sort((a,b)=>b.r.p-a.r.p)[0],aim=T?T.c.i:svc,I=inc,
+    job={id,aim,mix:false};for(const j of running)if(j.aim===aim)j.mix=job.mix=true;running.push(job);if(inc&&inv.max>=4)toStep(5);
+  const tr=T&&{i:aim,id,p:T.r.p,hit:T.r.hit,of:T.r.clues.length,st:'run'};if(tr)I.tries.push(tr);
+  change(svc,`Fix started: ${f.name}${T?`. Estimated chance ${pct(T.r.p)}`:''}`,'operation='+id+(T?' chance='+T.r.p.toFixed(2):''));
+  const op=await runSteps(id,svc,(kind==='rollback'?[[`Fetch version ${v}`,800],['Replace copy 1 of 2',900],['Replace copy 2 of 2',900]]:kind==='index'?[['CREATE INDEX menu_lookup',700],['Read 1,240,000 rows',1300],['Sort and save the index',1100]]:kind==='restart'?[['Stop the old process',700],['Start a new process',1100],['Health check answered',600]]:[['Start copy 3',900],['Start copy 4',900],['Share orders across 4 copies',700]]));if(!op)return;
+  if(kind==='rollback'){sim.ver[svc]=v;delete ops['rel-'+svc]}else if(kind==='index')sim.index=true;else if(kind==='restart')sim.down[svc]=false;else sim.copies=4;
+  const g=gen,c={t:`Check that ${N(aim)} is healthy`,st:'run'};op.steps.push(c);renderAll();const t0=sim.t;
+  await wait(1500);while(g===gen&&ownBad(aim)&&sim.t-t0<12)await wait(300);if(g!==gen)return;c.st='ok';running=running.filter(j=>j!==job);
+  const ok=!ownBad(aim),others=diag().causes.filter(x=>x.named&&x.i!==aim).map(x=>N(x.i)),more=others.length?` Still broken: ${list(others)}.`:'';
+  // Learn: store the result in the history, unless two fixes ran on the same problem together
+  if(tr){const h=(HIST[aim+'|'+T.c.kind]||{})[id];tr.st='done';tr.ok=ok;tr.mix=job.mix||!h;if(!tr.mix){tr.was=h.slice();h[1]++;if(ok)h[0]++;tr.now=h.slice();tr.next=chance(tr.hit,tr.of,h)}}
+  log('CHANGE',svc,ok?`Fix finished: ${f.name}`:`Fix finished, but ${N(aim)} is still unhealthy`,null,`operation=${id} healthy=${ok}`);
+  if(tr&&!tr.mix){const m=`Result saved: ${f.name} has now worked ${tr.now[0]} of ${tr.now[1]} times in incidents like this`;log('FOUND','ff',m,null,`feedback fix=${id} worked=${ok}`);I.story.push({at:Date.now(),c:ok?'ok':'bad',t:m})}
+  const said=tr?` FirstFault had estimated ${pct(tr.p)}.`:'';
+  free(svc,op,!ok?`${N(aim)} is still unhealthy.${said} Try another fix.`:(was||tr?`Worked. ${N(aim)} is healthy again.${said}`:`Done, but ${N(svc)} was not the problem.`)+more,ok&&(was||tr)?'t-ok':ok?'muted':'t-fail')}
+
+// ---------- Watching the app once per second ----------
+const MN={lat:'response time',err:'error rate',rps:'traffic',own:'own work time',oerr:'own errors'};
+function tick(){const now=Date.now();let n=0;while(at(sim.t+1)<=now){if(++n>300){base=now-sim.t*1000;break}step(sim);second()}renderAll()}
+function second(){const t=sim.t,d=diag();if(t%(sim.rush?2:4)===0&&Date.now()-at(t)<1500)sample();
+  if(d.bad.length&&(!inc||inc.end)){inc={start:at(Math.min(...d.bad.map(i=>onset(sim,i)))),t0:sim.t,alerts:{},causes:{},seen:{},tries:[],tr:null,story:[],failed:0,clear:0};
+    for(const l of logs)if(l.story&&l.at>inc.start-30000)inc.story.push({at:l.at,c:'dev',t:l.text});picked=false;inv={step:0,at:Date.now(),auto:true,max:0}}
+  if(!inc||inc.end)return;if(sim.series.orders.err[t]>20||sim.series.orders.lat[t]>3000)trouble=true;
+  for(const i of IDS){const h=health(sim,i);if(h!=='ok'&&!(inc.seen[i]&&inc.seen[i].h==='bad')&&(h==='bad'||!inc.seen[i])){inc.seen[i]={h,on:h==='bad'?onset(sim,i):sim.track[i].rps.on,m:h!=='bad'?'rps':['lat','err','own','oerr'].find(m=>sim.track[i][m].on===onset(sim,i))};
+      if(h==='bad')inc.story.push({at:at(onset(sim,i)),c:'bad',t:ownBad(i)?`${N(i)} has a problem in its own work`:`${N(i)} is affected`});inc.seen[i].own=ownBad(i)}
+    else if(inc.seen[i]&&!inc.seen[i].own&&ownBad(i)){inc.seen[i].own=true;inc.story.push({at:at(onset(sim,i,['own','oerr'])),c:'bad',t:`${N(i)} now also has a problem in its own work`})}
+    for(const m of['lat','err','rps'])if(sim.track[i][m].on!=null&&!inc.alerts[i+m]){inc.alerts[i+m]=1;const v=sim.series[i][m][t];log('WARN','ff',`Alert: ${N(i)} ${MN[m]} is ${m==='rps'&&v<sim.normal[i].rps.mean?'below':'above'} normal (${fmt(v,m)})`,null,`anomaly service=${i} metric=${m} value=${v.toFixed(1)}`)}}
+  for(const c of d.causes){const k=inc.causes[c.i];if(!c.named)continue;
+    if(!k||k.fixed||!FIX[busy[c.i]]){const pk=m=>Math.max(...sim.series[c.i][m].slice(c.on));inc.causes[c.i]={...c,fixed:0,own:pk('own'),oerr:pk('oerr'),slow:sim.track[c.i].own.on!=null,errs:sim.track[c.i].oerr.on!=null,order:c.expl.map(i=>[i,onset(sim,i)-c.on]),early:IDS.filter(i=>i!==c.i&&needsDeep(i).has(c.i)&&onset(sim,i)!=null&&onset(sim,i)<c.on),hurt:d.hurt.length}}
+    if(!k||k.fixed){log('FOUND','ff',`Root cause found: ${N(c.i)}, score ${c.score} of 100. Suggested fix: ${FIX[c.fix].name}, estimated chance ${pct(c.rank[0].p)}`,null,`root_cause=${c.i} score=${c.score} fix=${c.fix} chance=${c.rank[0].p.toFixed(2)}`);inc.story.push({at:Date.now(),c:'ff',t:`FirstFault names ${N(c.i)} as a root cause and suggests: ${FIX[c.fix].name} (${pct(c.rank[0].p)})`});
+      if(!picked){sel=c.i;met=sim.track[c.i].own.on!=null?'own':'err'}}}
+  for(const i in inc.causes)if(!inc.causes[i].fixed&&!d.causes.some(c=>c.i===i)){inc.causes[i].fixed=at(t);inc.story.push({at:at(t),c:'ok',t:`${N(i)} is healthy again`})}
+  inc.failed+=sim.series.orders.rps[t]*sim.series.orders.err[t]/100;
+  inc.clear=d.bad.length?0:inc.clear+1;if(inc.clear>=3){inc.end=at(t);if(hidden())ACT.reveal();inc.story.push({at:inc.end,c:'ok',t:'All services are back to normal'});log('FOUND','ff',`Incident closed after ${Math.round((inc.end-inc.start)/1000)} seconds. All services are healthy`,null,'incident closed')}}
+const fmt=(v,m)=>m==='err'||m==='oerr'?v.toFixed(v<10?1:0)+'%':m==='rps'?num(v)+' per second':num(v)+' ms';
+const active=()=>inc&&!inc.end?Object.values(inc.causes).filter(c=>!c.fixed).sort((a,b)=>b.score-a.score||a.on-b.on):[];
+
+// ---------- Page 1: customer app ----------
+const plate='<ellipse cx="80" cy="66" rx="56" ry="42" fill="#fff"/><ellipse cx="80" cy="66" rx="45" ry="33" fill="#f3ece2"/>',
+  dots=(c,a)=>a.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="${p[2]||3}" fill="${c}"/>`).join('');
+const ART=[['#f7c65b','<ellipse cx="80" cy="68" rx="52" ry="38" fill="#8a4a22"/><ellipse cx="80" cy="62" rx="46" ry="30" fill="#f4dfa0"/><path d="M44 62q14-28 38-26t34 24q-34 16-72 2z" fill="#eebd4b"/>'+dots('#4c8a3a',[[62,54,5],[88,47,4],[104,62,5],[76,68,4]])+dots('#d9622b',[[72,48,4],[94,58,4],[56,64,3],[86,72,4]])],
+  ['#9cc88d',plate+'<g transform="rotate(-24 80 66)"><rect x="32" y="52" width="96" height="27" rx="13" fill="#dfa75e"/><rect x="32" y="52" width="52" height="27" rx="13" fill="#fff"/><path d="M106 54h12a12 12 0 0 1 0 23h-12z" fill="#e46a35"/>'+dots('#4c8a3a',[[112,60],[119,68]])+dots('#fff6df',[[113,70],[120,61]])+'</g>'],
+  ['#f0a884',plate+'<path d="M22 62q58-34 116-6l-3 14q-56-20-108 7z" fill="#c9782e"/><path d="M26 62q56-27 108-4" fill="none" stroke="#eab064" stroke-width="5"/><circle cx="62" cy="88" r="13" fill="#fff"/><circle cx="62" cy="88" r="9" fill="#e9f0d9"/><circle cx="94" cy="88" r="13" fill="#fff"/><circle cx="94" cy="88" r="9" fill="#d4562b"/>'],
+  ['#8fc3c7','<circle cx="80" cy="61" r="52" fill="#d4dade"/><circle cx="80" cy="61" r="46" fill="#edf0f2"/>'+dots('#b9411f',[[58,42,14]])+dots('#e0a22f',[[90,35,13]])+dots('#4c8a3a',[[112,55,12]])+dots('#fffaf0',[[102,82,14]])+'<path d="M42 72q18-16 38 2-4 22-22 22-14-4-16-24z" fill="#e3b26a"/>'],
+  ['#f2d27a','<circle cx="62" cy="64" r="37" fill="#fff"/><circle cx="62" cy="64" r="29" fill="#c8451d"/><rect x="52" y="54" width="15" height="12" rx="3" fill="#ffe28a"/>'+dots('#4c8a3a',[[46,70],[74,76],[78,54]])+'<rect x="103" y="26" width="40" height="33" rx="11" fill="#d99143"/><rect x="103" y="64" width="40" height="33" rx="11" fill="#c77c31"/><path d="M109 34h28M109 72h28" stroke="#f0bb78" stroke-width="4" stroke-linecap="round"/>'],
+  ['#e9a5b0','<ellipse cx="80" cy="72" rx="52" ry="34" fill="#fff"/><ellipse cx="80" cy="67" rx="44" ry="25" fill="#e8b45c"/>'+dots('#7a3216',[[60,62,16],[98,61,16],[79,76,16]])+dots('#b5673d',[[55,56,4],[93,55,4],[74,70,4]])+dots('#8dbb6a',[[82,68,2],[64,60,2],[101,60,2]])]];
+const art=n=>`<svg viewBox="0 0 160 120" aria-hidden="true"><rect width="160" height="120" fill="${ART[n][0]}"/>${ART[n][1]}</svg>`;
+async function loadMenu(){const g=gen,n=menuBusy=Math.random(),ms=ownNow(sim,'db').lat+SVC.restaurant.own;if(ms<800){menuBusy=0;return renderAll()}log('WARN','restaurant',`Menu is taking ${sec(ms)} to open for a customer`,null,`GET /menu duration=${Math.round(ms)}ms`);renderAll();await wait(ms);if(g===gen&&n===menuBusy){menuBusy=0;renderAll()}}
+function place(items){if(orders.some(o=>o.you&&o.st==='run'))return;const o=newOrder(items,true);trace=o.id;runOrder(o);renderAll();if(innerWidth<960)$('live').scrollIntoView({behavior:'smooth',block:'nearest'})}
+function renderShop(){const E=sim.series.orders.err.slice(-3).reduce((a,b)=>a+b)/3,L=sim.series.orders.lat[sim.t],now=E>20?'bad':L>3000?'slow':'';
+  if(now)goodAt=0;else if(trouble&&!goodAt)goodAt=Date.now();if(goodAt&&Date.now()-goodAt>15000)trouble=null,goodAt=0;
+  const b=now==='bad'?['bad','Some orders are not going through. We are working on it.']:now?['slow','We are running slower than usual. Orders may take longer to confirm.']:trouble?['ok','Everything is working again. Thank you for your patience.']:null;
+  put('banner',b?`<div class="banner ${b[0]}"><div class="in">${b[1]}</div></div>`:'');$('eta').textContent=now==='bad'?'Delivery time unavailable':now?'Delivery in 45 to 60 minutes':'Delivery in 30 to 35 minutes';
+  put('chips',['All','Meals','Snacks','Sweets'].map(c=>`<button data-act="cat" data-id="${c}" aria-pressed="${c===cat}">${c}</button>`).join(''));
+  put('menu',DISHES.map((d,n)=>cat!=='All'&&d[2]!==cat?'':menuBusy?'<div class="dish"><div class="ph skel"></div><div class="skel" style="height:22px;width:75%"></div><div class="skel" style="height:36px"></div></div>':
+    `<div class="dish">${art(n)}<h3>${d[0]}</h3><div class="foot">${noPrice(n)?'<span class="price none">Price unavailable</span>':`<span class="price">₹${d[1]}</span>`}<button class="add" data-act="add" data-id="${n}" aria-label="Add ${d[0]}">Add</button></div></div>`).join(''));
+  const it=Object.entries(cart).filter(x=>x[1]).map(([n,q])=>({n:+n,q})),run=orders.some(o=>o.you&&o.st==='run');
+  put('cart',it.length?`<div style="display:grid;gap:12px">${it.map(x=>`<div class="line"><span>${DISHES[x.n][0]}</span><span class="qty"><button data-act="less" data-id="${x.n}" aria-label="Remove one ${DISHES[x.n][0]}">−</button>${x.q}<button data-act="add" data-id="${x.n}" aria-label="Add one ${DISHES[x.n][0]}">+</button></span></div>`).join('')}<div class="line total"><span>Total</span><span>${it.some(x=>noPrice(x.n))?'Price unavailable':'₹'+it.reduce((a,x)=>a+DISHES[x.n][1]*x.q,0)}</span></div><button class="pay" data-act="place" data-id="" ${run?'disabled':''}>${run?'Placing your order…':'Place order'}</button></div>`:'<p class="muted">Your cart is empty. Add a dish to get started.</p>');
+  const mine=orders.filter(o=>o.you).reverse(),o=mine[0];
+  if(!o)put('live','');else{const late=o.st==='run'&&Date.now()-o.at>3000,S=[['Restaurant accepts','Restaurant accepted'],['Payment','Payment done'],['Rider','Rider assigned']],fs=o.st==='fail'?o.why==='busy'||o.why==='price'?0:o.why==='rider'?2:o.why==='time'?o.stage:1:-1;
+    put('live',`<div class="card"><div class="line"><h2>${o.st==='run'?'Placing your order':o.st==='fail'?'Order not placed':'Order confirmed'}</h2><span class="small muted">${o.id}</span></div><ol class="track">${S.map((s,k)=>{const c=fs===k?'fail':k<o.stage?'done':o.st==='run'&&k===o.stage?'now':'todo';return`<li class="${c}"><span class="dot">${c==='done'?'✓':c==='fail'?'✕':''}</span><span>${c==='done'?s[1]:s[0]}</span></li>`}).join('')}</ol>${o.st==='run'?(late?'<div class="msg slow"><b>This is taking longer than usual</b><span>Please keep this page open.</span></div>':''):o.st==='fail'?`<div class="msg fail"><b>Sorry, your order failed</b><span>${o.text}</span></div><button data-act="again" data-id="${o.id}">Try again</button>`:`<div class="msg ok"><b>Your food is on the way</b><span>${dishText(o)}. Confirmed in ${sec(o.dur)}.</span></div>`}</div>`)}
+  put('past',mine.length>1?`<div class="card"><h2>Earlier orders</h2><ul class="past">${mine.slice(1,6).map(o=>`<li><span>${dishText(o)}</span><span class="t-${o.st}">${o.st==='fail'?'Failed':o.st==='slow'?'Confirmed late':'Confirmed'}</span><span class="small muted">${hms(o.at)}</span><span class="small muted right">${o.st==='fail'?'':'₹'+o.total}</span></li>`).join('')}</ul></div>`:'')}
+
+// ---------- Page 2: developer console ----------
+const opView=id=>{const o=ops[id];return!o?'':(o.steps.length?`<ol class="steps">${o.steps.map(s=>`<li class="s-${s.st} ${s.st}"><span>${s.t}</span></li>`).join('')}</ol>`:'')+(o.res?`<p class="res ${o.cls}">${o.res}</p>`:'')};
+function renderDev(){const e=sim.series.orders.err[sim.t],l=sim.series.orders.lat[sim.t],H=hidden(),A=active(),sug=A.map(c=>c.fix);
+  $('im-ok').textContent=Math.round(100-e)+'%';$('im-ok').className=e>20?'t-fail':e>5?'t-slow':'t-ok';$('im-t').textContent=sec(Math.min(l,LIMIT));$('im-t').className=l>3000?'t-slow':'t-ok';
+  const say=e>20?'Customers see failed orders.':l>3000?'Customers see slow orders.':e>5?'A few customers see failed orders.':'Customers can order normally.';if($('im-say').textContent!==say)$('im-say').textContent=say;
+  put('rel',Object.entries(REL).map(([s,r])=>{const live=sim.ver[s]!==STABLE[s];return`<div class="op"><h3>${N(s)} ${NEXT[s]}</h3><p>${r.name}</p><p class="state muted">${H?'Running version hidden':'Running now: '+sim.ver[s]}</p>${opView('rel-'+s)}<button class="push" data-act="deploy" data-id="${s}" ${busy[s]||H||live?'disabled':''}>${!H&&live?NEXT[s]+' is live':busy[s]==='rel-'+s?'Releasing…':'Deploy '+NEXT[s]}</button><p class="demo">Demo note: ${r.note}</p></div>`}).join(''));
+  put('brk',Object.entries(BRK).map(([k,b])=>{const on=b.on()&&!H;return`<div class="op"><h3>${b.name}</h3><p>${b.what}</p>${on?`<p class="state t-fail">${b.now}</p>`:''}${opView('brk-'+k)}<button class="push" data-act="break" data-id="${k}" ${busy[b.svc]||H||on&&k!=='rush'?'disabled':''}>${on&&k==='rush'?'End dinner rush':b.btn}</button></div>`}).join(''));
+  const can=!H&&!Object.keys(busy).length&&(!inc||inc.end)&&!Object.values(BRK).some(b=>b.on())&&sim.ver.restaurant===STABLE.restaurant&&sim.ver.payments===STABLE.payments;
+  put('mys',`<div class="op"><h3>Two hidden problems</h3><p>${mystery?H?'Two different services were broken at random. Open the analysis to see whether FirstFault finds both.':'The answer was: '+mystery.set.map(x=>x.text.toLowerCase()).join(', and ')+'.':'Breaks two different services at random and keeps the answer secret, even from you.'}</p><button data-act="mystery" ${can?'':'disabled'}>${H?'Hidden problems are running':'Start hidden problems'}</button>${!can&&!H?'<p class="small muted">Available when the app is healthy.</p>':''}</div>`);
+  put('fixhint',A.length?`<p>FirstFault suggests: <b>${list(A.map(c=>`${FIX[c.fix].name} (${pct(c.rank[0].p)})`))}</b>. The percentage is the estimated chance that it works. You decide what to run. <a href="#analysis">See how it was worked out</a></p>`:inc&&!inc.end?'<p class="muted">FirstFault is still collecting evidence. You can also try a fix yourself.</p>':'<p class="muted">The app is healthy, so nothing needs fixing.</p>');
+  const card=id=>{const f=FIX[id],h=sug.includes(id),p=Math.max(-1,...A.flatMap(c=>c.rank.filter(x=>x.id===id).map(x=>x.p)));return`<div class="op ${h?'hint':''}">${h?`<span class="tagh">Suggested by FirstFault: ${pct(p)} chance</span>`:''}<h3>${f.name}</h3><p class="small muted">${f.impact}</p>${!h&&p>=0?`<p class="small">Estimated chance: <b>${pct(p)}</b></p>`:''}${opView(id)}<button class="push ${h?'primary':''}" data-act="fix" data-id="${id}" ${busy[f.svc]?'disabled':''}>${busy[f.svc]===id?'Working…':f.name}</button></div>`};
+  const ids=Object.keys(FIX);put('fix1',ids.slice(0,3).map(card).join(''));put('fix2',ids.slice(3).map(card).join(''))}
+
+// ---------- Parts shared by the analysis page ----------
+const POS={orders:[8,118],payments:[170,14],restaurant:[170,118],delivery:[170,222],db:[332,66]},LBL={ok:'Healthy',bad:'Affected',root:'Root cause',more:'More traffic',less:'Less traffic'};
+$('map').innerHTML='<svg viewBox="0 0 460 292" role="group" aria-label="Service map"><defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--muted)"/></marker></defs>'+
+  IDS.flatMap(i=>SVC[i].needs.map(d=>`<path class="edge" id="e-${i}-${d}" marker-end="url(#arrow)" d="M${POS[i][0]+120} ${POS[i][1]+28}L${POS[d][0]-4} ${POS[d][1]+28}"/>`)).join('')+
+  IDS.map(i=>`<g class="node" id="n-${i}" data-act="node" data-id="${i}" tabindex="0" role="button" transform="translate(${POS[i]})"><rect width="120" height="56" rx="7"/><text class="n" x="60" y="24" text-anchor="middle">${N(i)}</text><text class="s" x="60" y="43" text-anchor="middle"></text></g>`).join('')+'</svg>';
+function causeCard(c,show=4){const n=N(c.i),sig=c.down?'stopped answering':c.slow&&c.errs?'became slow and returned errors':c.slow?'became slow':'started returning errors',
+    v=[c.slow&&!c.down?`${num(c.own)} ms, normally ${num(sim.normal[c.i].own.mean)} ms`:'',c.errs?`${Math.round(c.oerr)}% errors`:''].filter(Boolean).join(', '),
+    rows=[[c.pts[0],`<b>Its own work is broken.</b> ${n} itself ${sig} at ${hms(at(c.on))}${v?` (${v})`:''}.`],[c.pts[1],!c.pts[1]?`${list(c.early.map(N))} ${c.early.length>1?'were':'was'} already affected by another problem when this one started.`:c.order.length?`<b>It failed first.</b> ${list(c.order.map(([i,s])=>`${N(i)} ${s>0?'followed '+s+' s later':'was hit in the same second'}`))}.`:'<b>It failed first.</b> No service that needs it failed earlier.'],
+      [c.pts[2],c.hurt?`<b>It explains the damage.</b> ${c.order.length} of ${c.hurt} other affected services need it.`:'<b>It explains the damage.</b> No other service is unexplained.'],[c.pts[3],c.rel?`<b>A release came just before.</b> Version ${c.rel.ver} went live ${c.on-c.rel.t>0?c.on-c.rel.t+" s earlier":"in the same second"}.`:'No release in the 30 seconds before.']];
+  return`<div class="cause ${c.fixed?'fixed':''}"><div class="line"><h3>${c.fixed?`${n} is healthy again`:`${n} is ${Object.keys(inc.causes).length>1?'a':'the'} root cause`}</h3><span class="score">${rows.slice(0,show).reduce((a,x)=>a+x[0],0)}<span class="small muted"> / 100</span></span></div><ul class="pts">${rows.slice(0,show).map(r=>`<li class="${r[0]?'':'zero'}"><b>+${r[0]}</b><span>${r[1]}</span></li>`).join('')}</ul>${c.fixed&&show>3?`<p class="t-ok">Recovered at ${hms(c.fixed)}</p>`:''}</div>`}
+function why(i){const C=Object.keys(inc.causes);{const s=inc.seen[i],by=C.filter(c=>needsDeep(i).has(c)).map(N),r=sim.releases.filter(r=>r.svc===i&&at(r.t)>inc.start-30000&&at(r.t)<(inc.end||1e15)).pop();
+    return`${!s?'Stayed normal the whole time.':s.h==='bad'?(by.length?`Its own work is normal. It suffers because it needs ${list(by)}.`:'Its own work is normal, so it is a victim.'):s.h==='less'?'Its own work is normal. It only gets fewer requests because orders fail earlier.':'Its own work is normal. It gets more requests and is coping.'}${r?` Its release ${r.ver} was checked and is not the cause.`:''}`}}
+// ---------- The investigation: six steps, one picture each ----------
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const STAGES=['Spot','Trace','Rule out','Name the cause','Choose the fix','Check and learn'],PACE=[800,600,1100,800,1300,800];
+const causesNow=()=>inc?Object.values(inc.causes).sort((a,b)=>b.score-a.score||a.on-b.on):[];
+const spots=()=>Object.entries(inc.seen).map(([i,s])=>({i,...s})).sort((a,b)=>a.on-b.on||(b.own?1:0)-(a.own?1:0));
+const stageLen=k=>[inc?spots().length:5,6,5,4*causesNow().length,4,inc?inc.tries.length:0][k];
+const stageReady=k=>!inc?k===0:k===0?true:k===1?!!inc.tr:k===5?inc.tries.some(t=>t.st==='done'):causesNow().length>0;
+const shown=()=>calm||!inv.at?99:Math.floor((Date.now()-inv.at)/PACE[inv.step])+1;
+const toStep=(k,anim)=>{inv.step=k;inv.at=anim?Date.now():0;inv.max=Math.max(inv.max,k)};
+function autoplay(){if(!inv.auto||!inc||inv.step>4)return;const k=inv.step,t=Date.now()-(inv.at||0),need=stageLen(k)*PACE[k]+3500;
+  if(t>need&&(stageReady(k+1)||k===0&&causesNow().length&&t>need+8000))toStep(k+1,true)}
+// Small picture of one reading leaving its normal range
+function spark(i,m,a,b){const W=190,H=50,v=sim.series[i][m].slice(Math.max(0,a),b+1),n=sim.normal[i][m],top=Math.max(...v,n.hi)*1.1,x=k=>4+(W-10)*k/Math.max(1,b-a),y=q=>H-3-(H-8)*Math.min(q,top)/top;
+  return`<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><rect x="0" width="${W}" y="${y(n.hi)}" height="${Math.max(3,y(n.lo)-y(n.hi))}" style="fill:var(--good-bg)"/><polyline points="${v.map((q,k)=>x(k).toFixed(1)+','+y(q).toFixed(1)).join(' ')}" fill="none" stroke-width="2.5" stroke-linejoin="round" style="stroke:var(--ink)"/><circle cx="${x(v.length-1)}" cy="${y(v[v.length-1])}" r="4" style="fill:var(${v[v.length-1]>n.hi||v[v.length-1]<n.lo&&m==='rps'?'--bad':'--good'})"/></svg>`}
+const MT={lat:'Response time',err:'Errors',rps:'Traffic',own:'Own work time',oerr:'Own errors'};
+const range=(i,m)=>{const n=sim.normal[i][m];return m==='err'||m==='oerr'?`below ${fmt(n.hi,m)}`:`${num(n.lo)} to ${fmt(n.hi,m)}`};
+function stageSpot(n){
+  if(!inc)return`<h3>Watching for anything unusual</h3><p class="muted">FirstFault studied 60 seconds of healthy readings. The green band is each service's normal range.</p><ul class="spots live">${IDS.map(i=>`<li><span><b>${N(i)}</b><small>Response time ${fmt(sim.series[i].lat[sim.t],'lat')}<br>Normal: ${range(i,'lat')}</small></span>${spark(i,'lat',sim.t-20,sim.t)}</li>`).join('')}</ul>`;
+  const S=spots();return`<h3>Which readings left their normal range, and when?</h3><p class="muted">The green band is the normal range learned from healthy data. The earliest problem is at the top.</p><ul class="spots">${S.slice(0,n).map(s=>{const b=Math.min(sim.t,s.on+10),v=sim.series[s.i][s.m].slice(s.on,b+1),w=s.h==='less'?Math.min(...v):Math.max(...v);
+    return`<li><time>${hms(at(s.on))}</time><span><b>${N(s.i)}</b><small>${MT[s.m]} ${s.h==='less'?'fell':'rose'} to <b>${fmt(w,s.m)}</b><br>Normal: ${range(s.i,s.m)}</small></span>${spark(s.i,s.m,s.on-10,b)}</li>`}).join('')}</ul>${n>S.length?`<p class="take">${S.length} services look unusual. Most of them may only be waiting for another one.</p>`:''}`}
+function stageTrace(n){const o=inc.tr;if(!o)return'<h3>Where did one order get stuck?</h3><p class="muted">Waiting for an affected order to finish.</p>';
+  return`<h3>Where did ${o.you?'your order':'one order'} get stuck?</h3><p class="muted">${o.id} is followed through every service. Time is compared with normal.</p>${pathOf(o,n,true)}${n>6?`<p class="take">${ending(o)}</p><p class="small muted">One order only shows the first problem it meets, so the next step checks every service.</p>`:''}`}
+function stageRule(n){const C=causesNow(),ids=C.map(c=>c.i);if(!C.length)return`<h3>Which service is broken by itself?</h3><p class="muted">Collecting 5 seconds of evidence before deciding.</p>`;
+  const list5=[...['orders','delivery','payments','restaurant','db'].filter(i=>!ids.includes(i)),...C.map(c=>c.i).reverse()],k=Math.min(sim.t,Math.max(...C.map(c=>c.on))+5);
+  return`<h3>Which service is broken by itself?</h3><p class="muted">All 5 services start as suspects. FirstFault removes the time each one spent waiting and looks only at its own work.</p><ul class="sus">${list5.map((i,x)=>{const c=inc.causes[i],e=c?c.oerr:sim.series[i].oerr[k],w=c?c.own:sim.series[i].own[k],open=x<n;
+    const facts=c&&c.down?'Did not answer any request':`Own work ${fmt(w,'own')}, normally ${fmt(sim.normal[i].own.mean,'own')}${e>3?`. Own errors ${Math.round(e)}%, normally below 3%`:''}`;
+    return`<li class="${!open?'':c?'guilty':'clear'}"><span class="mk" aria-hidden="true">${!open?'?':c?'!':'✕'}</span><span><b>${N(i)}</b>${open?`<small>${facts}</small>${c?'':`<small>${why(i)}</small>`}`:''}</span><b class="vd">${!open?'Suspect':c?'Still a suspect':'Ruled out'}</b></li>`}).join('')}</ul>${n>5?`<p class="take">${5-ids.length} ruled out. ${list(C.map(c=>N(c.i)))} ${ids.length>1?'remain':'remains'}.</p>`:''}`}
+function stageName(n){const C=causesNow();return C.length?`<h3>How strong is the proof?</h3><p class="muted">Four checks add up to 100 points.</p>${C.map((c,x)=>n>x*4?causeCard(c,Math.min(4,n-x*4)):'').join('')}`:stageRule(0)}
+function stageFix(n){const C=causesNow();if(!C.length)return'<h3>Which fix is most likely to work?</h3><p class="muted">First the cause must be known.</p>';
+  const c=inc.causes[inv.pick]||C[0],R=c.rank,f=R.find(r=>r.id===inv.cand)||R[0],top=R[0],h=(r,on)=>on?r:'<span class="muted">…</span>';
+  const dots=r=>`<span class="dots" aria-hidden="true">${Array.from({length:r.past[1]},(_,k)=>`<i class="${k<r.past[0]?'y':''}"></i>`).join('')}</span>`;
+  return`${C.length>1?`<div class="seg">${C.map(x=>`<button data-act="pick" data-id="${x.i}" aria-pressed="${x===c}">${N(x.i)}</button>`).join('')}</div>`:''}<h3>Which fix is most likely to work for ${N(c.i)}?</h3>
+  <p class="muted">These fixes were tried before, when ${N(c.i)} ${c.kind==='stopped'?'stopped answering':'was slow or returned errors'}. Select one to see its clues.</p>
+  <div class="tw"><table class="fx"><thead><tr><th>Possible fix</th><th>Clues that match</th><th>Worked before</th><th>Estimated chance</th></tr></thead><tbody>${R.map(r=>`<tr class="${r===f?'on':''} ${n>3&&r===top?'win':''}"><td><button class="link" data-act="cand" data-id="${r.id}" aria-pressed="${r===f}">${FIX[r.id].name}</button></td><td>${h(`${r.hit} of ${r.clues.length}`,n>1)}</td><td>${h(`${r.past[0]} of ${r.past[1]} times${dots(r)}`,n>2)}</td><td>${h(`<b class="pc">${pct(r.p)}</b><span class="meter" aria-hidden="true"><i style="width:${r.p*100}%"></i></span>`,n>3)}</td></tr>`).join('')}</tbody></table></div>
+  ${n>1?`<div><b>Clues checked for “${FIX[f.id].name}”</b><ul class="clues">${f.clues.map(q=>`<li class="${q[1]?'y':''}"><b aria-hidden="true">${q[1]?'✓':'✕'}</b><span>${q[0]}<span class="vh">${q[1]?': yes':': no'}</span></span><span class="muted small">${q[2]}</span></li>`).join('')}</ul></div>`:''}
+  ${n>3?`<p class="take"><b>Chance = clues that match × how often it worked before</b><br>${f.hit}/${f.clues.length} × ${f.past[0]}/${f.past[1]} = <b>${pct(f.p)}</b></p>${top.p<.5?'<p class="t-slow">No fix is above 50% yet. Check by hand before you run one.</p>':''}<div class="head"><p class="small muted">Past incidents are sample data. The chance is an estimate, not a measured accuracy.</p>${c.fixed?'':'<a class="btn" href="#developer" data-go="fixes">Go to the fix</a>'}</div>`:''}`}
+function stageLearn(){const C=causesNow(),T=inc.tries,left=C.filter(c=>!T.some(t=>t.i===c.i&&(t.ok||t.st==='run'))),next=c=>c.rank.find(r=>!T.some(t=>t.i===c.i&&t.id===r.id));
+  return`<h3>Did the fix work, and what was learned?</h3><p class="muted">After every fix, FirstFault checks the service and adds the result to its history.</p>${T.map(t=>`<div class="try ${t.st==='run'||t.mix&&t.ok?'':t.ok?'y':'n'}"><div class="line"><b>${FIX[t.id].name}</b><b>${t.st==='run'?'Running…':t.ok?t.mix?'Cannot tell':'Worked':'Did not work'}</b></div>
+    <dl><div><dt>Estimated chance before</dt><dd>${pct(t.p)}</dd></div><div><dt>Result</dt><dd>${t.st==='run'?'Checking '+N(t.i):t.ok?N(t.i)+' is healthy again':N(t.i)+' is still unhealthy'}</dd></div>${t.st==='run'?'':t.mix?'<div><dt>History</dt><dd>Not counted, because something else changed at the same time</dd></div>':`<div><dt>History</dt><dd>${t.was[0]} of ${t.was[1]} → <b>${t.now[0]} of ${t.now[1]}</b></dd></div><div><dt>Next estimate</dt><dd>${pct(t.p)} → <b>${pct(t.next)}</b></dd></div>`}</dl></div>`).join('')}${left.map(c=>`<p>${c.fixed?`${N(c.i)} recovered without a fix from the list, so nothing was learned.`:T.some(t=>t.i===c.i)&&next(c)?`Next suggestion for ${N(c.i)}: <b>${FIX[next(c).id].name}, ${pct(next(c).p)}</b>`:`<b>${N(c.i)}</b> is waiting for a developer to run a fix.`}</p>`).join('')}${left.some(c=>!c.fixed)?'<div><a class="btn" href="#developer" data-go="fixes">Go to the fix</a></div>':''}`}
+function renderInvestigation(A,C){autoplay();const k=inv.step,n=shown(),open=inc&&!inc.end,tr=inc&&inc.tr,T=inc?inc.tries:[],last=T[T.length-1];
+  const say=!inc?['Every reading is normal','','','','','']:[`${spots().length} unusual services`,tr?tr.st==='slow'?'One slow order followed':'One failed order followed':'Waiting for an order',C.length?`${5-C.length} of 5 ruled out`:'Collecting evidence',C.length?list(C.map(c=>N(c.i))):'Not known yet',C.length?C.length>1?`${C.length} fixes suggested`:`${FIX[C[0].fix].name}, ${pct(C[0].rank[0].p)}`:'Not known yet',last?last.st==='run'?'Checking the fix':last.mix?'Result not counted':last.ok?'Worked, history updated':'Did not work':'Waiting for a developer'];
+  put('strip',STAGES.map((s,x)=>`<li><button data-act="step" data-id="${x}" ${x===k?'aria-current="step"':''} ${inc||!x?'':'disabled'} class="${inc&&x<=inv.max&&stageReady(x)?'d':''}"><b>${x+1}. ${s}</b><span class="small">${x<=inv.max?say[x]:x===inv.max+1&&inc?'Next':''}</span></button></li>`).join(''));
+  put('inv-ctl',inc?`<button data-act="back" ${k?'':'disabled'}>Back</button><button data-act="next" class="primary" ${k<5?'':'disabled'}>Next</button><button data-act="play">${inv.auto&&k<5?'Pause':'Play'}</button><button data-act="replay">Replay</button>`:'');
+  $('inv-note').textContent=inc?'Shown slowly so you can follow it. FirstFault needed about 5 seconds.':'This plays step by step as soon as something breaks.';
+  put('stage',[stageSpot,stageTrace,stageRule,stageName,stageFix,stageLearn][k](n));
+  // The map shows the same step
+  const ids=C.map(c=>c.i),live=i=>A.some(c=>c.i===i)?'root':health(sim,i),used={};if(tr)for(const s of tr.spans){const i=STEPS[s.k][0];used[i]=(used[i]||0)+s.d}
+  const order5=C.length?['orders','delivery','payments','restaurant','db'].filter(i=>!ids.includes(i)).concat(ids.slice().reverse()):IDS;
+  const look=i=>{if(!open||k>2)return[live(i),LBL[live(i)]];const h=health(sim,i);if(k===0){const q=spots().findIndex(s=>s.i===i);return q>=0&&q<n?[h==='ok'?'effect':h,h==='bad'?'Unusual':h==='ok'?'Was unusual':LBL[h]]:['ok','Normal']}
+    if(k===1){if(!tr||n<=STEPS.findIndex(s=>s[0]===i))return['idle',' '];const t=used[i],stop=tr.st==='fail'&&(tr.why==='time'?STEPS[tr.spans[tr.spans.length-1].k][0]:WHY[tr.why][0])===i;return[stop?'bad':t>1.6*SVC[i].own*(i==='db'?2:1)?'effect':t?'ok':'idle',t?sec(t)+(stop?', stopped':''):'Not reached']}
+    if(!C.length||order5.indexOf(i)>=n)return['idle','Suspect'];return ids.includes(i)?['root','Still a suspect']:['out','Ruled out']};
+  for(const i of IDS){const[s,t]=look(i),g=$('n-'+i);g.setAttribute('class','node '+(s==='more'||s==='less'?'effect':s));g.querySelector('.s').textContent=t;g.setAttribute('aria-label',`${N(i)}: ${t}. Show its chart`);
+    for(const d of SVC[i].needs){const hot=x=>x==='root'||x==='bad';$(`e-${i}-${d}`).setAttribute('class','edge'+(hot(live(i))&&hot(live(d))&&k!==1&&k!==2?' hot':''))}}
+  $('map-note').textContent=!open?'Arrows point to what each service needs.':['Which services look unusual.','Time this order spent in each service.','Crossed-out services are only affected by others.','Thick red boxes are broken by themselves.','Thick red boxes are broken by themselves.','Live state of every service.'][k]}
+
+// ---------- Page 3: analysis ----------
+function renderAnalysis(){const A=active(),open=inc&&!inc.end,C=causesNow(),dur=inc&&inc.end?Math.round((inc.end-inc.start)/1000):0;
+  const T=!inc?['All services are healthy','Release something or cause a failure in the developer console.']:inc.end?['Incident closed',`It lasted ${dur} seconds and about ${num(inc.failed)} simulated orders failed. Every service is healthy.`]:inv.max<3||!C.length?['Something is wrong','Customers are affected. Follow how FirstFault finds the cause.']:[A.length?`${A.length} root cause${A.length>1?'s':''} found`:'Recovering',A.length?`${list(A.map(c=>N(c.i)))} ${A.length>1?'are':'is'} broken. A developer must approve the fix.`:'Waiting for every service to return to normal.'];
+  if($('an-title').textContent!==T[0])$('an-title').textContent=T[0];$('an-text').textContent=T[1];$('clock').textContent=hms(Date.now());
+  renderInvestigation(A,C);
+  put('myst2',mystery?hidden()?C.length>1&&inv.max>2?'<button data-act="reveal">Reveal what was really broken</button>':'<p class="muted">Two hidden problems are running.</p>':`<p><b>Really broken:</b> ${mystery.set.map(x=>x.text).join('. ')}. ${mystery.set.every(x=>mystery.found.includes(x.svc))&&mystery.found.length===2?'FirstFault found both.':'FirstFault did not match the answer exactly.'}</p>`:'');
+  renderLogs();renderTrace();
+  put('story',inc?inc.story.slice().sort((a,b)=>a.at-b.at).map(s=>`<li class="${s.c}"><time>${hms(s.at)}</time><i></i><span>${s.t}</span></li>`).join(''):'<li style="display:block" class="muted">The steps of an incident appear here, from the first change to the recovery.</li>');renderChart()}
+const esc=s=>String(s).replace(/[&<]/g,c=>c==='&'?'&amp;':'&lt;');
+function renderLogs(){put('lf',[['all','Everything'],['you','My orders'],['err','Errors'],['chg','Developer changes']].map(([k,t])=>`<button data-act="lf" data-id="${k}" aria-pressed="${lf===k}">${t}</button>`).join(''));$('b-raw').setAttribute('aria-pressed',raw);$('b-pause').setAttribute('aria-pressed',!!paused);$('b-pause').textContent=paused?'Resume':'Pause';
+  const L=(paused||logs).filter(l=>lf==='all'||lf==='you'&&l.you||lf==='err'&&l.lvl==='ERROR'||lf==='chg'&&l.lvl==='CHANGE').slice(-120).reverse(),nm=l=>l.svc==='ff'?'FirstFault':N(l.svc);
+  put('log',L.length?L.map(l=>raw?`<div class="rawl ${l.lvl}">${esc(JSON.stringify({time:new Date(l.at).toISOString(),level:l.lvl==='CHANGE'||l.lvl==='FOUND'?'NOTICE':l.lvl,service:l.svc==='ff'?'firstfault':l.svc,...(l.oid?{order:l.oid}:{}),msg:l.raw||l.text}))}</div>`:
+    `<div class="r ${l.lvl}"><time>${hms(l.at)}</time><span class="sv">${nm(l)}</span><span>${l.you?'<span class="you">You</span>':''}${l.oid?l.text.replace(l.oid,`<button class="link" data-act="trace" data-id="${l.oid}">${l.oid}</button>`):l.text}</span></div>`).join(''):`<p class="muted" style="padding:14px">${lf==='you'?'Place an order in the customer app and it appears here.':'Nothing here yet.'}</p>`)}
+function pathOf(o,upto=6,cmp){const tot=Math.max(o.dur,1700),sum=k=>o.spans.filter(s=>s.k===k).reduce((a,s)=>a+s.d,0);
+  return`<ol class="wf">${STEPS.slice(0,upto).map(([i,t],k)=>{const S=o.spans.filter(s=>s.k===k),f=S.some(s=>s.st==='fail'),c=S.some(s=>s.st==='cut');return`<li><span>${N(i)}<small>${t}</small></span><span class="lane">${S.map(s=>`<i class="${s.st==='cut'?(s.d>SVC[i].own*1.6?'slow':'ok'):s.st}" style="left:${s.s/tot*100}%;width:${s.d/tot*100}%"></i>`).join('')}</span><span class="right ${f?'t-fail':''}">${!S.length?(o.st==='run'?'Waiting':'Not reached'):f?'Failed':c?'Cut off':num(sum(k))+' ms'}${cmp?`<small>normal ${num(SVC[i].own)}</small>`:''}</span></li>`}).join('')}</ol>`}
+function ending(o){const by={};o.spans.forEach(s=>{const i=STEPS[s.k][0];by[i]=(by[i]||0)+s.d});const top=Object.entries(by).sort((a,b)=>b[1]-a[1])[0];
+  return o.st==='run'?'This order is still moving.':o.st==='fail'&&o.why!=='time'?`It stopped at <b>${N(WHY[o.why][0])}</b>. ${({price:'The price was missing.',pay:'The bank did not reply in time.',paydown:'The service did not answer 3 times.',rider:'The service did not answer 3 times.',busy:'There were too many orders.'})[o.why]}`:o.st==='ok'?`Completed in ${sec(o.dur)}. Every step took its normal time.`:`${o.st==='fail'?'Cancelled at the 6 second limit':'Completed slowly'}. <b>${N(top[0])}</b> used ${sec(top[1])} of the ${sec(o.dur)}.`;}
+function renderTrace(){const R=orders.slice(-5).reverse();let o=orders.find(x=>x.id===trace)||R.find(x=>x.st!=='run')||R[0];if(!o){$('tr-title').textContent='Follow one order';return}if(!R.includes(o))R.push(o);
+  $('tr-title').textContent=`Path of ${o.you?'your order ':''}${o.id}`;put('tr-pick',R.map(x=>`<button data-act="trace" data-id="${x.id}" aria-pressed="${x===o}">${x.id}${x.you?' (you)':''}</button>`).join(''));
+  put('trace',`${pathOf(o)}<p class="msg ${o.st==='run'?'':o.st}"><span>${ending(o)}</span></p><p class="small muted">${dishText(o)}, ₹${o.total}, placed at ${hms(o.at)}</p>`)}
+function renderChart(){const W=560,H=230,L=58,R=12,T=16,B=30,P=60,T1=sim.t,t0=T1-P+1,a=sim.series[sel][met].slice(t0,T1+1),b=sim.normal[sel][met];$('c-svc').value=sel;
+  document.querySelectorAll('[data-act=met]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.id===met));$('c-title').textContent=`${N(sel)}: ${({lat:'total time',own:'own work',err:'errors',rps:'traffic'})[met]}`;
+  const rw=Math.max(...a,b.hi)*1.12,p=10**Math.floor(Math.log10(rw)),top=met==='err'&&rw>60?100:[1,1.5,2,3,4,5,6,8,10].map(x=>x*p).find(x=>x>=rw),x=i=>L+(W-L-R)*i/(P-1),y=v=>H-B-(H-T-B)*Math.min(v,top)/top,tx=(X,Y,t,an)=>`<text x="${X}" y="${Y}" font-size="12.5" text-anchor="${an||'start'}" style="fill:var(--muted)">${t}</text>`;
+  let h=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${N(sel)} ${MN[met]}, last ${P} seconds"><rect x="${L}" width="${W-L-R}" y="${y(b.hi)}" height="${Math.max(1,y(b.lo)-y(b.hi))}" style="fill:var(--band)"/>`;
+  for(const v of[0,top/2,top])h+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--line)"/>`+tx(L-8,y(v)+4,num(v)===String(v)||v>=10?num(v):+v.toFixed(1),'end');
+  h+=tx(L,H-8,hms(at(t0)))+tx(W-R,H-8,hms(at(T1)),'end')+tx((L+W-R)/2,H-8,({lat:'milliseconds',own:'milliseconds',err:'percent',rps:'requests per second'})[met],'middle');
+  const on=sim.track[sel][met].on;if(on!=null&&on>=t0){const q=x(on-t0),e=q>W*.6;h+=`<line x1="${q}" x2="${q}" y1="${T}" y2="${H-B}" stroke-dasharray="4 3" style="stroke:var(--bad)"/><text x="${q+(e?-6:6)}" y="${T+14}" text-anchor="${e?'end':'start'}" font-size="13" font-weight="600">Unusual from ${hms(at(on))}</text>`}
+  h+=`<polyline points="${a.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join(' ')}" fill="none" stroke-width="2" stroke-linejoin="round" style="stroke:var(--accent)"/><circle cx="${x(a.length-1)}" cy="${y(a[a.length-1])}" r="4" style="fill:var(--accent)"/>`;let tip='';
+  if(hover!=null){const i=Math.max(0,Math.min(a.length-1,Math.round((hover*W-L)/(W-L-R)*(P-1)))),pc=x(i)/W*100;h+=`<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H-B}" style="stroke:var(--muted)"/>`;tip=`<div class="tip" style="${pc>60?'right:'+(101-pc):'left:'+(pc+1)}%">${hms(at(t0+i))} · ${fmt(a[i],met)}</div>`}
+  put('chart',h+'</svg>'+tip);
+  put('table','<table><thead><tr><th>Service</th><th>Total time</th><th>Own work</th><th>Errors</th><th>Traffic</th></tr></thead><tbody>'+IDS.map(i=>`<tr><td>${N(i)}</td>${['lat','own','err','rps'].map(m=>`<td>${fmt(sim.series[i][m][sim.t],m)}</td>`).join('')}</tr>`).join('')+'</tbody></table>')}
+
+// ---------- Pages, clicks and start ----------
+let page='application',goTo='';
+// ---------- Behind the scenes: an optional side panel that follows the current step ----------
+let bts={open:false,tab:'step'};
+const PIPE=[['svc','Food app','5 services'],['col','Collector','FastAPI'],['db','Storage','PostgreSQL'],['ai','AI model','Isolation Forest'],['rule','Scoring rules','Python'],['ui','Dashboard','React']];
+const LIT=[['svc','col','db','ai'],['db','rule'],['db','rule'],['rule','db'],['db','rule','ui'],['svc','col','rule','db']];
+const SRC=i=>({db:'database'})[i]||i;
+const rec=o=>`<pre class="rec">${esc(Object.entries(o).map(([k,v])=>k.padEnd(12)+' '+v).join('\n'))}</pre>`;
+const duo=(now,fin)=>`<dl class="duo"><div><dt>In this demo</dt><dd>${now}</dd></div><div><dt>Final build</dt><dd>${fin}</dd></div></dl>`;
+const flow=(a,b,c)=>`<dl class="flow"><div><dt>Comes in</dt><dd>${a}</dd></div><div><dt>What runs</dt><dd>${b}</dd></div><div><dt>Gets saved</dt><dd>${c}</dd></div></dl>`;
+function btsStep(){const k=inv.step,C=causesNow(),wait='<p class="muted">The record appears here as soon as this step has data.</p>';let f,r=wait,d;
+  if(k===0){const s=inc&&spots()[0],i=s?s.i:'orders',m=s?s.m:'lat',b=s?Math.min(sim.t,s.on+1):sim.t,v=sim.series[i][m][b],n=sim.normal[i][m],out=v>n.hi||m==='rps'&&v<n.lo;
+    f=flow('Logs and readings from all 5 services, every second','The AI step compares each reading with what it learned is normal','Every reading, and an alert when two in a row are unusual');
+    r=rec({time:hms(at(b)),service:SRC(i),reading:MT[m].toLowerCase(),value:fmt(v,m),normal:range(i,m),unusual:out?'yes':'no'});
+    d=duo('A normal range is calculated from 60 healthy seconds of readings.','An Isolation Forest model (scikit-learn) is trained on healthy readings. It marks readings that do not fit in.')}
+  else if(k===1){const o=inc&&inc.tr;f=flow('Logs that carry the same order number','The logs are joined and sorted by time. No AI is needed.','Each step of the order, with its time');
+    if(o)r=`<pre class="rec">${esc(['order     '+o.id,...o.spans.map(s=>SRC(STEPS[s.k][0]).padEnd(11)+(num(s.d)+' ms').padStart(9)+(s.st==='ok'?'':'  '+({slow:'slow',fail:'failed',cut:'cancelled'}[s.st]||s.st)))].join('\n'))}</pre>`;
+    d=duo('The simulated order carries its number through every service.','Every request carries the order number, and each service writes it in its log.')}
+  else if(k===2){f=flow('Total time and waiting time of each service','Own work = total time − time spent waiting for other services','Own work time of each service');
+    if(C.length){const ids=C.map(c=>c.i),t=Math.min(sim.t,Math.max(...C.map(c=>c.on))+5),i=['payments','restaurant','orders'].find(i=>!ids.includes(i))||ids[0],L=sim.series[i].lat[t],W=sim.series[i].own[t];
+      r=rec({service:SRC(i),'total time':num(L)+' ms',waiting:'- '+num(L-W)+' ms','own work':'= '+num(W)+' ms',normal:'about '+num(sim.normal[i].own.mean)+' ms'})}
+    d=duo('The simulation reports own work time directly.','Each service logs when a call to another service starts and ends, so the waiting time is known.')}
+  else if(k===3){const c=C[0];f=flow('Alerts, the service map and release records','Four scoring rules. This is not AI, so every point can be explained.','The cause, its score and the reasons');
+    if(c)r=rec({cause:SRC(c.i),'own work':'+'+c.pts[0],'failed first':'+'+c.pts[1],'explains':'+'+c.pts[2],'release':'+'+c.pts[3],score:c.score+' of 100'});
+    d=duo('These rules run in the browser.','The same rules run in Python on the server.')}
+  else if(k===4){const c=inc&&(inc.causes[inv.pick]||C[0]),q=c&&(c.rank.find(x=>x.id===inv.cand)||c.rank[0]);f=flow('Clues from readings, logs and releases, plus the fix history','Chance = clues that match × how often it worked before','The estimate, so it can be checked after the fix');
+    if(q)r=rec({fix:FIX[q.id].name,clues:`${q.hit} of ${q.clues.length}`,'worked':`${q.past[0]} of ${q.past[1]}`,chance:pct(q.p)});
+    d=duo('The history starts with sample numbers.','The history comes from failures the team causes on purpose, then from real incidents.')}
+  else{const t=inc&&inc.tries[inc.tries.length-1];f=flow('New readings after the fix','A check: is the broken service back to normal?','One more “worked” or “did not work” in the fix history');
+    r=!t?'<p class="muted">The record appears after a developer runs a fix.</p>':t.st==='run'?rec({fix:FIX[t.id].name,result:'checking'}):t.mix?rec({fix:FIX[t.id].name,result:'not counted',history:'no change'}):rec({fix:FIX[t.id].name,result:t.ok?'worked':'did not work',before:`${t.was[0]} of ${t.was[1]}`,after:`${t.now[0]} of ${t.now[1]}`});
+    d=duo('The result is kept in the browser until you reset or refresh.','The result is saved in the <b>fix_history</b> table in PostgreSQL.')}
+  return`<h3>Step ${k+1}: ${STAGES[k]}</h3>${f}<div><b>${k||inc?'Record from this incident':'Latest record'}</b>${r}</div>${d}`}
+function btsData(){const last=s=>[...logs].reverse().find(l=>s(l)),svcLog=last(l=>l.svc!=='ff'&&l.lvl!=='CHANGE'),rel=sim.releases.slice(-3).reverse(),
+    line=l=>`<pre class="rec">${esc(`${hms(l.at)} ${SRC(l.svc)}\n${l.raw||l.text}`)}</pre>`;
+  const fx=inc?inc.tries.slice(-3).reverse():[];
+  return`<h3>Where FirstFault gets its data</h3>
+  <section><b>Logs</b><p>Each service sends its own log lines to the collector, including the database’s slow lookups.</p>${svcLog?line(svcLog):''}</section>
+  <section><b>Readings</b><p>Response time, errors, traffic, own work time and own errors for all 5 services, once a second.</p><p class="small muted">${num((sim.t+1)*IDS.length*METRICS.length)} readings collected so far</p></section>
+  <section><b>Developer releases</b><p>The release script tells FirstFault the service, version and time.</p>${hidden()?'<p class="small muted">Kept secret while the hidden problems run.</p>':rel.length?rec(Object.fromEntries(rel.map(x=>[hms(at(x.t)),`${SRC(x.svc)} ${x.ver}`]))):'<p class="small muted">No release yet</p>'}</section>
+  <section><b>Fixes</b><p>A developer starts the fix from the console, so FirstFault knows which one ran and when.</p>${fx.length?rec(Object.fromEntries(fx.map((t,x)=>['fix '+(inc.tries.length-x),FIX[t.id].name]))):'<p class="small muted">No fix in this incident</p>'}</section>
+  <p class="take">FirstFault is never told which failure button was pressed. It works out a crash or a missing index from readings and logs.</p>
+  ${duo('The data is simulated inside this page.','Real services send the same data to a FastAPI collector, which saves it in PostgreSQL.')}`}
+function btsMemory(){const C=causesNow(),keys=C.map(c=>c.i+'|'+c.kind).filter(k=>HIST[k]),show=keys.length?keys:Object.keys(HIST),base0=SAMPLE;
+  return`<h3>What FirstFault remembers</h3><p>It learns two different things.</p>
+  <section><b>1. What normal looks like</b><p>This is the AI part. It studies healthy readings only.</p>${rec({learned:`${LEARN} healthy seconds`,example:'Database response time',normal:range('db','lat')})}</section>
+  <section><b>2. Which fixes work</b><p>This is a saved count, not AI training. ${keys.length?'These rows match the current problem.':'These are all the rows.'}</p>
+  <table class="mem"><thead><tr><th>Fix</th><th>Worked</th></tr></thead>${show.map(k=>{const[i,s]=k.split('|');return`<tbody><tr><th colspan="2" scope="rowgroup">${N(i)} ${s==='stopped'?'stopped answering':'slow or failing'}</th></tr>${Object.entries(HIST[k]).map(([id,h])=>{const o=base0[k][id],ch=o[1]!==h[1];return`<tr class="${ch?'new':''}"><td>${FIX[id].name}</td><td>${h[0]} of ${h[1]}${ch?`<small>was ${o[0]} of ${o[1]}</small>`:''}</td></tr>`}).join('')}</tbody>`}).join('')}</table>
+  <p class="small muted">The starting numbers are sample data. Highlighted rows changed because of fixes you ran.</p></section>
+  ${duo('Kept in browser memory. Reset or refresh clears it.','Saved in PostgreSQL, in a table named <b>fix_history</b>, so nothing is lost after a restart.')}`}
+function btsTech(){const T=[['Food app','Simulated in this page','5 small Python services'],['Collector','Not needed','Python with FastAPI'],['Storage','Browser memory','PostgreSQL'],['Finding unusual readings (AI)','Statistical normal range','Isolation Forest, scikit-learn'],['Finding the cause','Scoring rules','The same rules in Python'],['Chance of a fix','Formula and history','The same formula in Python'],['Screens','HTML and JavaScript','React']];
+  return`<h3>What it is built with</h3><p>This prototype shows the full idea in one page. The final build replaces the simulated parts.</p><table class="mem tech"><thead><tr><th>Part</th><th>In this demo</th><th>Final build</th></tr></thead><tbody>${T.map(r=>`<tr><th scope="row">${r[0]}</th><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody></table>`}
+function renderBehind(){const on=bts.open&&page==='analysis';$('bts').hidden=!on;document.body.classList.toggle('with-bts',on);$('b-bts').setAttribute('aria-expanded',bts.open);if(!on)return;
+  const lit=bts.tab==='data'?['svc','col','db']:bts.tab==='mem'?['db','ai']:bts.tab==='tech'?[]:LIT[inv.step];
+  put('bts-tabs',[['step','This step'],['data','Data'],['mem','Memory'],['tech','Tech stack']].map(([k,t])=>`<button data-act="btab" data-id="${k}" aria-pressed="${bts.tab===k}">${t}</button>`).join(''));
+  put('bts-pipe',PIPE.map(([k,t,s])=>`<li class="${lit.includes(k)?'lit':''}"><b>${t}</b><span>${s}</span></li>`).join(''));
+  put('bts-body',{step:btsStep,data:btsData,mem:btsMemory,tech:btsTech}[bts.tab]())}
+
+function renderAll(){const b=$('badge'),n=active().length;b.hidden=!(inc&&!inc.end);b.textContent=n?n+(n>1?' causes':' cause'):'Incident';if(page==='application')renderShop();else if(page==='developer')renderDev();else renderAnalysis();renderBehind()}
+function route(){const h=location.hash.slice(1),p=h==='break-it'?'developer':['application','developer','analysis'].includes(h)?h:'application';page=p;for(const x of['application','developer','analysis'])$('p-'+x).hidden=x!==p;
+  document.querySelectorAll('.bar nav a').forEach(a=>a.getAttribute('href')==='#'+p?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+  if(p==='application')loadMenu();if(p==='analysis'&&inv.auto&&inv.at)inv.at=Date.now();renderAll();if(goTo&&p==='developer')$(goTo).scrollIntoView();else scrollTo(0,0);goTo=''}
+function reset(){gen++;sim=newSim(Math.floor(Math.random()*1e6)+1);for(let i=0;i<20;i++)step(sim);base=Date.now()-sim.t*1000;logs=[];orders=[];cart={};ops={};busy={};inc=mystery=trace=paused=trouble=null;menuBusy=goodAt=0;running=[];HIST=clone(SAMPLE);inv={step:0,at:0,auto:true,max:0};sel='orders';met='lat';picked=false;
+  // a few finished orders from just before the page opened
+  for(let k=5;k>0;k--){const o=newOrder([{n:k%6,q:1}],false);o.at=Date.now()-k*4000;STEPS.forEach(([i],n)=>{const d=Math.round(SVC[i].own*(.95+.1*Math.random()));o.spans.push({k:n,s:o.dur,d,st:'ok'});o.dur+=d});o.st='ok';o.stage=3;log('INFO','orders',`${o.id} completed in ${sec(o.dur)}`,o,`order completed duration=${o.dur}ms`,o.at+o.dur)}renderAll()}
+const ACT={bts:()=>{bts.open=!bts.open;if(!bts.open)setTimeout(()=>$('b-bts').focus({preventScroll:true}))},btab:k=>{bts.tab=k;$('bts').scrollTop=0},
+  step:k=>{const n=+k;inv.auto=false;toStep(n,n>inv.max)},next:()=>{inv.auto=false;const n=Math.min(5,inv.step+1);toStep(n,n>inv.max)},back:()=>{inv.auto=false;toStep(Math.max(0,inv.step-1))},play:()=>{inv.auto=!inv.auto;if(inv.auto)inv.at=Date.now()},replay:()=>{inv={step:0,at:Date.now(),auto:true,max:0}},pick:i=>{inv.auto=false;inv.pick=i;inv.cand=null;inv.at=0},cand:i=>{inv.auto=false;inv.cand=i;inv.at=0},
+  add:n=>{cart[n]=(cart[n]||0)+1},less:n=>{cart[n]--},cat:c=>{cat=c;loadMenu()},place:()=>{const it=Object.entries(cart).filter(x=>x[1]).map(([n,q])=>({n:+n,q}));if(it.length&&!orders.some(o=>o.you&&o.st==='run')){cart={};place(it)}},again:id=>{const o=orders.find(x=>x.id===id);if(o)place(clone(o.items))},
+  deploy,break:breakIt,fix,mystery:startMystery,reset,reveal:()=>{mystery.open=true;mystery.found=inc?Object.keys(inc.causes):[]},node:i=>{sel=i;picked=true},met:m=>{met=m;picked=true},trace:id=>{trace=id},lf:k=>{lf=k},raw:()=>{raw=!raw},pause:()=>{paused=paused?null:logs.slice()}};
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g)goTo=g.dataset.go;const b=e.target.closest('[data-act]');if(b&&!b.disabled){ACT[b.dataset.act](b.dataset.id);renderAll()}});
+$('map').addEventListener('keydown',e=>{const n=e.target.closest('.node');if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();ACT.node(n.dataset.id);renderAll()}});
+$('c-svc').innerHTML=IDS.map(i=>`<option value="${i}">${N(i)}</option>`).join('');$('c-svc').onchange=e=>{ACT.node(e.target.value);renderAll()};
+$('chart').onpointermove=e=>{const r=$('chart').getBoundingClientRect();hover=(e.clientX-r.left)/r.width;renderChart()};$('chart').onpointerleave=()=>{hover=null;renderChart()};
+addEventListener('keydown',e=>{if(e.key==='Escape'&&bts.open&&page==='analysis'){ACT.bts();renderAll()}});
+addEventListener('hashchange',route);reset();route();setInterval(tick,250);
+/* Theme: starts white, remembers the viewer's choice in this browser */
+(()=>{const r=document.documentElement,b=$('theme'),l=()=>b.textContent=r.dataset.theme==='dark'?'White theme':'Black theme';b.onclick=()=>{const d=r.dataset.theme!=='dark';if(d)r.dataset.theme='dark';else delete r.dataset.theme;try{localStorage.setItem('ff-theme',d?'dark':'light')}catch(e){}l()};l()})();
+</script>
+</body>
+</html>
